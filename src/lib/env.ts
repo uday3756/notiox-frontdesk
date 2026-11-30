@@ -88,8 +88,17 @@ export const env = {
   stripePublishable: () =>
     read('VITE_STRIPE_PUBLISHABLE_KEY') || read('STRIPE_PUBLISHABLE_KEY'),
   stripeWebhookSecret: () => read('STRIPE_WEBHOOK_SECRET'),
-  googleClientId: () => read('GOOGLE_CLIENT_ID') || read('VITE_GOOGLE_CLIENT_ID'),
-  googleClientSecret: () => read('GOOGLE_CLIENT_SECRET'),
+  /**
+   * Google Calendar OAuth client.
+   * `GOOGLE_CALENDAR_*` is the main notiolive.com app's naming — accepted so
+   * credentials can be copied across projects unchanged.
+   */
+  googleClientId: () =>
+    read('GOOGLE_CLIENT_ID') ||
+    read('GOOGLE_CALENDAR_CLIENT_ID') ||
+    read('VITE_GOOGLE_CLIENT_ID'),
+  googleClientSecret: () =>
+    read('GOOGLE_CLIENT_SECRET') || read('GOOGLE_CALENDAR_CLIENT_SECRET'),
   /** Back Office origin for feature-request API (no invented secrets). */
   backOfficeUrl: () =>
     (envSoft('VITE_BACK_OFFICE_URL') || envSoft('BACK_OFFICE_URL') || 'https://admin.notiolive.com').replace(

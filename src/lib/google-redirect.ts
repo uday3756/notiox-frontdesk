@@ -120,7 +120,11 @@ function firstDefined(source: EnvLike, keys: string[]): string | undefined {
  */
 export function resolveGoogleRedirectUri(source: EnvLike): GoogleRedirectResolution {
   const warnings: string[] = []
-  const overrideRaw = firstDefined(source, ['GOOGLE_REDIRECT_URI', 'VITE_GOOGLE_REDIRECT_URI'])
+  const overrideRaw = firstDefined(source, [
+    'GOOGLE_REDIRECT_URI',
+    'GOOGLE_CALENDAR_REDIRECT_URI',
+    'VITE_GOOGLE_REDIRECT_URI',
+  ])
   const override = normalizeGoogleRedirectUri(overrideRaw)
 
   if (override) {
