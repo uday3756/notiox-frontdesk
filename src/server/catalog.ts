@@ -298,7 +298,7 @@ export const startGoogleCalendar = createServerFn({ method: 'POST' })
     const info = googleCalendarRedirectInfo()
     return {
       url: googleCalendarAuthUrl(
-        encodeGoogleOAuthState(ctx.doctor.id, data.returnPath || '/calendar'),
+        encodeGoogleOAuthState(ctx.doctor.id, data.returnPath || '/settings'),
       ),
       redirectUri: info.redirectUri,
       warnings: info.warnings,
@@ -345,8 +345,9 @@ export const listCalendarBoard = createServerFn({ method: 'POST' })
     if (google?.access_token) {
       try {
         const now = new Date()
-        const from = new Date(now.getTime() - 7 * 86400000).toISOString()
-        const to = new Date(now.getTime() + 60 * 86400000).toISOString()
+        // Cover past month + next ~4 months so month/week views stay populated.
+        const from = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString()
+        const to = new Date(now.getFullYear(), now.getMonth() + 5, 0, 23, 59, 59).toISOString()
         const listed = await listGoogleEvents(google, from, to)
         google = listed.connection
         googleEvents = listed.events.map((e) => ({

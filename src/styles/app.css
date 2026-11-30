@@ -1961,3 +1961,459 @@ code {
 .nx-domain-card .nx-store-hint {
   margin: 0;
 }
+
+/* ==========================================================================
+   Notio X Calendar — month / week / day board
+   ========================================================================== */
+
+.nx-cal-panel {
+  padding: 0.75rem;
+  overflow: hidden;
+}
+
+.nx-cal-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.nx-cal-filter-group,
+.nx-cal-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 0.45rem;
+  overflow: hidden;
+  background: var(--nx-panel);
+}
+
+.nx-cal-filter-btn,
+.nx-cal-view-btn {
+  border: 0;
+  background: transparent;
+  padding: 0.4rem 0.85rem;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--nx-slate);
+  cursor: pointer;
+}
+
+.nx-cal-filter-btn + .nx-cal-filter-btn,
+.nx-cal-view-btn + .nx-cal-view-btn {
+  border-left: 1px solid var(--nx-line);
+}
+
+.nx-cal-filter-btn.is-active,
+.nx-cal-view-btn.is-active {
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent-deep);
+  font-weight: 600;
+}
+
+.nx-cal-filter-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nx-cal {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.nx-cal-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.15rem 0.25rem;
+}
+
+.nx-cal-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nx-cal-nav-btn {
+  min-width: 2.2rem;
+  padding-inline: 0.55rem;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.nx-cal-range {
+  margin: 0 0 0 0.35rem;
+  font-size: 1.15rem;
+}
+
+.nx-cal-weekdays,
+.nx-cal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.nx-cal-weekday {
+  padding: 0.35rem 0.4rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nx-muted);
+  text-align: center;
+}
+
+.nx-cal-month-grid {
+  border-top: 1px solid var(--nx-line);
+  border-left: 1px solid var(--nx-line);
+  min-height: 28rem;
+}
+
+.nx-cal-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.2rem;
+  min-height: 5.5rem;
+  padding: 0.35rem;
+  border-right: 1px solid var(--nx-line);
+  border-bottom: 1px solid var(--nx-line);
+  background: #fff;
+  text-align: left;
+  color: inherit;
+}
+
+.nx-cal-cell:hover {
+  background: #f8fafc;
+}
+
+.nx-cal-cell.is-outside {
+  background: #f9fafb;
+  color: var(--nx-subtle);
+}
+
+.nx-cal-cell.is-today .nx-cal-cell-num {
+  background: var(--nx-accent);
+  color: #fff;
+}
+
+.nx-cal-cell-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border: 0;
+  border-radius: 999px;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+}
+
+.nx-cal-cell-events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+
+.nx-cal-pill {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.3rem;
+  font: inherit;
+  font-size: 0.68rem;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent-deep);
+}
+
+.nx-cal-pill em {
+  font-style: normal;
+  font-weight: 650;
+  opacity: 0.85;
+}
+
+.nx-cal-pill-google {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.nx-cal-pill-session {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.nx-cal-pill-class,
+.nx-cal-pill-program {
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent-deep);
+}
+
+.nx-cal-pill-meeting {
+  background: #f3e8ff;
+  color: #6b21a8;
+}
+
+.nx-cal-more {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.68rem;
+  color: var(--nx-muted);
+  padding-left: 0.2rem;
+  text-align: left;
+}
+
+.nx-cal-week {
+  border: 1px solid var(--nx-line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #fff;
+}
+
+.nx-cal-week-head,
+.nx-cal-week-body {
+  display: grid;
+  grid-template-columns: 3.5rem repeat(7, minmax(0, 1fr));
+}
+
+.nx-cal-week-head {
+  border-bottom: 1px solid var(--nx-line);
+  background: #f8fafc;
+}
+
+.nx-cal-gutter {
+  border-right: 1px solid var(--nx-line);
+}
+
+.nx-cal-week-dayhead {
+  display: grid;
+  gap: 0.1rem;
+  place-items: center;
+  padding: 0.55rem 0.25rem;
+  border: 0;
+  border-right: 1px solid var(--nx-line);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nx-cal-week-dayhead span {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--nx-muted);
+}
+
+.nx-cal-week-dayhead strong {
+  font-size: 1rem;
+}
+
+.nx-cal-week-dayhead.is-today strong {
+  width: 1.75rem;
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--nx-accent);
+  color: #fff;
+}
+
+.nx-cal-week-body {
+  min-height: 28rem;
+  max-height: 36rem;
+  overflow: auto;
+}
+
+.nx-cal-hours,
+.nx-cal-week-col {
+  position: relative;
+  display: grid;
+  grid-template-rows: repeat(15, minmax(2.4rem, 1fr));
+  border-right: 1px solid var(--nx-line);
+}
+
+.nx-cal-hour-label {
+  font-size: 0.68rem;
+  color: var(--nx-muted);
+  padding: 0.15rem 0.35rem 0 0;
+  text-align: right;
+  transform: translateY(-0.45rem);
+}
+
+.nx-cal-hour-slot {
+  border-bottom: 1px solid var(--nx-line);
+}
+
+.nx-cal-block {
+  position: absolute;
+  left: 0.2rem;
+  right: 0.2rem;
+  z-index: 1;
+  border: 0;
+  border-radius: 0.3rem;
+  padding: 0.2rem 0.35rem;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  display: grid;
+  align-content: start;
+  gap: 0.05rem;
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent-deep);
+  box-shadow: inset 0 0 0 1px rgba(15, 118, 110, 0.18);
+}
+
+.nx-cal-block strong {
+  font-size: 0.72rem;
+  line-height: 1.2;
+}
+
+.nx-cal-block span {
+  font-size: 0.65rem;
+  opacity: 0.85;
+}
+
+.nx-cal-day-list {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.nx-cal-day-row {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr auto;
+  gap: 0.75rem;
+  align-items: start;
+  width: 100%;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--nx-line);
+  border-radius: var(--radius);
+  background: #fff;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nx-cal-day-row:hover {
+  border-color: var(--nx-line-strong);
+  background: #f8fafc;
+}
+
+.nx-cal-day-row time {
+  font-weight: 650;
+  color: var(--nx-accent-deep);
+}
+
+.nx-cal-day-row p {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+}
+
+.nx-cal-badge {
+  align-self: center;
+  font-size: 0.7rem;
+  font-weight: 650;
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.3rem;
+}
+
+.nx-cal-day-empty {
+  padding: 2.5rem 1rem;
+  text-align: center;
+}
+
+.nx-cal-dialog {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  max-width: none;
+  max-height: none;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  z-index: 80;
+}
+
+.nx-cal-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: rgba(17, 24, 39, 0.35);
+  cursor: pointer;
+}
+
+.nx-cal-dialog-card {
+  position: relative;
+  z-index: 1;
+  width: min(24rem, calc(100vw - 2rem));
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.1rem 1.15rem;
+  background: var(--nx-panel);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-panel);
+  border: 1px solid var(--nx-line);
+}
+
+.nx-cal-dialog-card h3 {
+  margin: 0.15rem 0 0;
+  font-size: 1.15rem;
+}
+
+.nx-cal-event-kind {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--nx-accent-deep);
+}
+
+@media (max-width: 720px) {
+  .nx-cal-month-grid {
+    min-height: 0;
+  }
+
+  .nx-cal-cell {
+    min-height: 3.6rem;
+    padding: 0.25rem;
+  }
+
+  .nx-cal-cell-events {
+    display: none;
+  }
+
+  .nx-cal-week-body {
+    min-height: 22rem;
+  }
+
+  .nx-cal-day-row {
+    grid-template-columns: 3.5rem 1fr;
+  }
+
+  .nx-cal-badge {
+    display: none;
+  }
+}

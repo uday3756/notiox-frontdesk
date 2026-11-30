@@ -42,17 +42,17 @@ export function sanitizeOAuthOrigin(origin?: string) {
   return new URL(googleCalendarRedirectUri()).origin
 }
 
-export function encodeGoogleOAuthState(doctorId: string, returnPath = '/calendar') {
-  const safePath = returnPath.startsWith('/') ? returnPath : '/calendar'
+export function encodeGoogleOAuthState(doctorId: string, returnPath = '/settings') {
+  const safePath = returnPath.startsWith('/') ? returnPath : '/settings'
   return `${doctorId}::${safePath}`
 }
 
 export function decodeGoogleOAuthState(state: string): { doctorId: string; returnPath: string } {
   const idx = state.indexOf('::')
-  if (idx === -1) return { doctorId: state, returnPath: '/calendar' }
+  if (idx === -1) return { doctorId: state, returnPath: '/settings' }
   const tail = state.slice(idx + 2)
-  // Older states stored an absolute origin; keep the callback on /calendar for those.
-  const returnPath = tail.startsWith('/') ? tail : '/calendar'
+  // Older states stored an absolute origin; send those users to Settings.
+  const returnPath = tail.startsWith('/') ? tail : '/settings'
   return { doctorId: state.slice(0, idx), returnPath }
 }
 
@@ -154,7 +154,7 @@ export async function listGoogleEvents(conn: GoogleCalendarConnection, timeMin: 
     timeMax,
     singleEvents: 'true',
     orderBy: 'startTime',
-    maxResults: '50',
+    maxResults: '250',
   })
   const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`, {
     headers: { Authorization: `Bearer ${live.access_token}`, 'User-Agent': 'notiox-frontdesk/1.0' },
