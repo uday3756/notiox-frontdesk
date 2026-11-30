@@ -70,8 +70,8 @@ function CalendarPage() {
           </p>
         ) : (
           <p className="nx-panel-muted" style={{ margin: 0 }}>
-            Connect Google Calendar to see events here. In Google Cloud → Credentials, add this exact
-            authorized redirect URI:{' '}
+            Connect Google Calendar to see events here. Add this exact authorized redirect URI to the
+            OAuth client in Google Cloud → Credentials:{' '}
             <code>{google.redirectUri}</code>
           </p>
         )}
@@ -88,7 +88,7 @@ function CalendarPage() {
                 try {
                   const accessToken = (await getAccessToken()) || undefined
                   const { url } = await startGoogleCalendar({
-                    data: { accessToken, origin: window.location.origin },
+                    data: { accessToken, returnPath: '/calendar' },
                   })
                   window.location.href = url
                 } catch (err) {
@@ -122,6 +122,28 @@ function CalendarPage() {
             </button>
           )}
         </div>
+        {google.redirectWarnings?.length ? (
+          <div className="nx-callout">
+            <strong>Redirect URI check</strong>
+            <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
+              {google.redirectWarnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {google.authorizedRedirectUris?.length ? (
+          <details>
+            <summary className="nx-panel-muted">All redirect URIs to authorize in Google Cloud</summary>
+            <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
+              {google.authorizedRedirectUris.map((uri) => (
+                <li key={uri}>
+                  <code>{uri}</code>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
         {!google.configured && (
           <p className="nx-panel-muted">GOOGLE_CLIENT_ID is not set on the Vercel server yet.</p>
         )}
