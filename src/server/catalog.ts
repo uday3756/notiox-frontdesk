@@ -13,11 +13,12 @@ import {
   encodeGoogleOAuthState,
   exchangeGoogleCode,
   googleCalendarAuthUrl,
+  googleCalendarRedirectInfo,
   googleCalendarRedirectUri,
   listGoogleEvents,
-  sanitizeOAuthOrigin,
   upsertGoogleEvent,
 } from '~/server/google-calendar'
+import { DOCUMENTED_REDIRECT_URIS } from '~/lib/google-redirect'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { sendMailSmtp } from '~/server/smtp'
@@ -290,14 +291,17 @@ export const getPublicOffering = createServerFn({ method: 'GET' })
   })
 
 export const startGoogleCalendar = createServerFn({ method: 'POST' })
-  .validator(tokenInput.extend({ origin: z.string().url().optional() }))
+  .validator(tokenInput.extend({ returnPath: z.string().optional() }))
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
     const ctx = await resolveOwnerFromToken(data.accessToken)
-    const origin = sanitizeOAuthOrigin(data.origin || env.appUrl())
+    const info = googleCalendarRedirectInfo()
     return {
-      url: googleCalendarAuthUrl(encodeGoogleOAuthState(ctx.doctor.id, origin), origin),
-      redirectUri: googleCalendarRedirectUri(origin),
+      url: googleCalendarAuthUrl(
+        encodeGoogleOAuthState(ctx.doctor.id, data.returnPath || '/calendar'),
+      ),
+      redirectUri: info.redirectUri,
+      warnings: info.warnings,
     }
   })
 
@@ -310,10 +314,10 @@ export const finishGoogleCalendar = createServerFn({ method: 'POST' })
     if (parsed.doctorId !== ctx.doctor.id) {
       throw new Error('Google Calendar state did not match this owner')
     }
-    const conn = await exchangeGoogleCode(data.code, parsed.origin)
+    const conn = await exchangeGoogleCode(data.code)
     const db = createOwnerSupabase(data.accessToken)
     await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { googleCalendar: conn })
-    return { email: conn.email, connected: true as const }
+    return { email: conn.email, connected: true as const, returnPath: parsed.returnPath }
   })
 
 export const disconnectGoogleCalendar = createServerFn({ method: 'POST' })
@@ -363,7 +367,9 @@ export const listCalendarBoard = createServerFn({ method: 'POST' })
         email: google?.email || null,
         configured: Boolean(env.googleClientId()),
         hasSecret: Boolean(env.googleClientSecret()),
-        redirectUri: googleCalendarRedirectUri(env.appUrl()),
+        redirectUri: googleCalendarRedirectUri(),
+        redirectWarnings: googleCalendarRedirectInfo().warnings,
+        authorizedRedirectUris: [...DOCUMENTED_REDIRECT_URIS],
         error: googleError,
       },
       googleEvents,

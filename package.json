@@ -9,7 +9,8 @@
     "build": "vite build",
     "start": "node .output/server/index.mjs",
     "preview": "vite preview --port 3000",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:google-redirect": "node scripts/check-google-redirect.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

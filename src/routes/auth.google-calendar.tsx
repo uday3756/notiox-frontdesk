@@ -18,7 +18,11 @@ function GoogleCalendarCallback() {
     const state = params.get('state')
     const err = params.get('error')
     if (err) {
-      setError(err)
+      setError(
+        err === 'redirect_uri_mismatch'
+          ? 'Google rejected the redirect URI. Add the exact URI shown on the Calendar page to the OAuth client in Google Cloud Console, then try again.'
+          : err,
+      )
       return
     }
     if (!code || !state) {
@@ -30,8 +34,8 @@ function GoogleCalendarCallback() {
       try {
         const accessToken = await getAccessToken()
         if (!accessToken) throw new Error('Sign in to Front Desk first, then connect Google Calendar.')
-        await finishGoogleCalendar({ data: { accessToken, code, state } })
-        if (!cancelled) navigate({ to: '/calendar' })
+        const result = await finishGoogleCalendar({ data: { accessToken, code, state } })
+        if (!cancelled) navigate({ to: result.returnPath || '/calendar' })
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Google Calendar connect failed')
       }
@@ -45,9 +49,18 @@ function GoogleCalendarCallback() {
     <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: '2rem' }}>
       <div className="nx-panel">
         <h1 className="font-display" style={{ marginTop: 0 }}>
-          Connecting Google Calendar…
+          {error ? 'Google Calendar not connected' : 'Connecting Google Calendar…'}
         </h1>
-        {error ? <p>{error}</p> : <p className="nx-panel-muted">Finishing OAuth redirect.</p>}
+        {error ? (
+          <>
+            <p>{error}</p>
+            <a className="nx-btn nx-btn-ghost" href="/calendar">
+              Back to Calendar
+            </a>
+          </>
+        ) : (
+          <p className="nx-panel-muted">Finishing OAuth redirect.</p>
+        )}
       </div>
     </div>
   )

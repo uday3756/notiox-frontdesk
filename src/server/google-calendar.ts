@@ -1,4 +1,8 @@
 import { env } from '~/lib/env'
+import {
+  GOOGLE_CALENDAR_CALLBACK_PATH,
+  resolveGoogleRedirectUri,
+} from '~/lib/google-redirect'
 import type { GoogleCalendarConnection, OwnerOfferingSession } from '~/lib/types'
 
 const SCOPES = [
@@ -7,68 +11,77 @@ const SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
 ].join(' ')
 
+function serverEnv(): Record<string, string | undefined> {
+  return typeof process !== 'undefined' ? (process.env as Record<string, string | undefined>) : {}
+}
+
+/**
+ * The one redirect URI this deployment uses for both the consent request and
+ * the token exchange. Derived only from server env so it can never drift
+ * between the two legs or between deploys.
+ */
+export function googleCalendarRedirectUri(): string {
+  return resolveGoogleRedirectUri(serverEnv()).redirectUri
+}
+
+export function googleCalendarRedirectInfo() {
+  return resolveGoogleRedirectUri(serverEnv())
+}
+
+export function googleCalendarCallbackPath() {
+  return GOOGLE_CALENDAR_CALLBACK_PATH
+}
+
+/**
+ * Legacy helper kept for callers that still pass a browser origin. The origin
+ * is intentionally ignored for the redirect URI — see module docs above.
+ * @deprecated use googleCalendarRedirectUri()
+ */
 export function sanitizeOAuthOrigin(origin?: string) {
-  const fallback = env.appUrl().replace(/\/$/, '')
-  if (!origin) return fallback
-  let parsed: URL
-  try {
-    parsed = new URL(origin)
-  } catch {
-    return fallback
-  }
-  const host = parsed.host.toLowerCase()
-  const allowed = new Set(env.allowedHosts().map((h) => h.toLowerCase()))
-  const ok =
-    allowed.has(host) ||
-    host.endsWith('.vercel.app') ||
-    host === 'localhost:3000' ||
-    host === '127.0.0.1:3000'
-  if (!ok) return fallback
-  return `${parsed.protocol}//${parsed.host}`
+  void origin
+  return new URL(googleCalendarRedirectUri()).origin
 }
 
-export function googleCalendarRedirectUri(origin?: string) {
-  const base = sanitizeOAuthOrigin(origin)
-  return `${base}/auth/google-calendar`
+export function encodeGoogleOAuthState(doctorId: string, returnPath = '/calendar') {
+  const safePath = returnPath.startsWith('/') ? returnPath : '/calendar'
+  return `${doctorId}::${safePath}`
 }
 
-export function encodeGoogleOAuthState(doctorId: string, origin: string) {
-  return `${doctorId}::${origin}`
-}
-
-export function decodeGoogleOAuthState(state: string): { doctorId: string; origin?: string } {
+export function decodeGoogleOAuthState(state: string): { doctorId: string; returnPath: string } {
   const idx = state.indexOf('::')
-  if (idx === -1) return { doctorId: state }
-  return { doctorId: state.slice(0, idx), origin: state.slice(idx + 2) }
+  if (idx === -1) return { doctorId: state, returnPath: '/calendar' }
+  const tail = state.slice(idx + 2)
+  // Older states stored an absolute origin; keep the callback on /calendar for those.
+  const returnPath = tail.startsWith('/') ? tail : '/calendar'
+  return { doctorId: state.slice(0, idx), returnPath }
 }
 
-export function googleCalendarAuthUrl(state: string, origin?: string) {
+export function googleCalendarAuthUrl(state: string) {
   const clientId = env.googleClientId()
   if (!clientId) throw new Error('GOOGLE_CLIENT_ID is not set')
   const params = new URLSearchParams({
     client_id: clientId,
-    redirect_uri: googleCalendarRedirectUri(origin),
+    redirect_uri: googleCalendarRedirectUri(),
     response_type: 'code',
     scope: SCOPES,
     access_type: 'offline',
     prompt: 'consent',
+    include_granted_scopes: 'true',
     state,
   })
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
 }
 
-export async function exchangeGoogleCode(
-  code: string,
-  origin?: string,
-): Promise<GoogleCalendarConnection> {
+export async function exchangeGoogleCode(code: string): Promise<GoogleCalendarConnection> {
   const clientId = env.googleClientId()
   const clientSecret = env.googleClientSecret()
   if (!clientId) throw new Error('GOOGLE_CLIENT_ID is not set')
   if (!clientSecret) throw new Error('GOOGLE_CLIENT_SECRET is not set on the server')
+  const redirectUri = googleCalendarRedirectUri()
   const body = new URLSearchParams({
     code,
     client_id: clientId,
-    redirect_uri: googleCalendarRedirectUri(origin),
+    redirect_uri: redirectUri,
     grant_type: 'authorization_code',
     client_secret: clientSecret,
   })
@@ -85,7 +98,10 @@ export async function exchangeGoogleCode(
     error_description?: string
   }
   if (!res.ok || !json.access_token) {
-    throw new Error(json.error_description || json.error || 'Google token exchange failed. Confirm GOOGLE_CLIENT_SECRET and the redirect URI in Google Cloud.')
+    const detail = json.error_description || json.error || 'unknown error'
+    throw new Error(
+      `Google token exchange failed (${detail}). Authorize exactly this redirect URI on the OAuth client: ${redirectUri}`,
+    )
   }
   const email = await googleEmail(json.access_token)
   return {
