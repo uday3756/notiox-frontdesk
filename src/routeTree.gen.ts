@@ -14,6 +14,7 @@ import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as CodesRouteImport } from './routes/codes'
 import { Route as DashboardRouteImport } from './routes/dashboard'
+import { Route as DevBuilderRouteImport } from './routes/dev-builder'
 import { Route as EmailRouteImport } from './routes/email'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OfferingsRouteImport } from './routes/offerings'
@@ -51,6 +52,11 @@ const CodesRoute = CodesRouteImport.update({
 const DashboardRoute = DashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DevBuilderRoute = DevBuilderRouteImport.update({
+  id: '/dev-builder',
+  path: '/dev-builder',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EmailRoute = EmailRouteImport.update({
@@ -125,6 +131,7 @@ export interface FileRoutesByFullPath {
   '/clients': typeof ClientsRouteWithChildren
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
+  '/dev-builder': typeof DevBuilderRoute
   '/email': typeof EmailRouteWithChildren
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
@@ -144,6 +151,7 @@ export interface FileRoutesByTo {
   '/calendar': typeof CalendarRoute
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
+  '/dev-builder': typeof DevBuilderRoute
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
   '/settings': typeof SettingsRoute
@@ -164,6 +172,7 @@ export interface FileRoutesById {
   '/clients': typeof ClientsRouteWithChildren
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
+  '/dev-builder': typeof DevBuilderRoute
   '/email': typeof EmailRouteWithChildren
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
@@ -186,6 +195,7 @@ export interface FileRouteTypes {
     | '/clients'
     | '/codes'
     | '/dashboard'
+    | '/dev-builder'
     | '/email'
     | '/login'
     | '/offerings'
@@ -205,6 +215,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/codes'
     | '/dashboard'
+    | '/dev-builder'
     | '/login'
     | '/offerings'
     | '/settings'
@@ -224,6 +235,7 @@ export interface FileRouteTypes {
     | '/clients'
     | '/codes'
     | '/dashboard'
+    | '/dev-builder'
     | '/email'
     | '/login'
     | '/offerings'
@@ -245,6 +257,7 @@ export interface RootRouteChildren {
   ClientsRoute: typeof ClientsRouteWithChildren
   CodesRoute: typeof CodesRoute
   DashboardRoute: typeof DashboardRoute
+  DevBuilderRoute: typeof DevBuilderRoute
   EmailRoute: typeof EmailRouteWithChildren
   LoginRoute: typeof LoginRoute
   OfferingsRoute: typeof OfferingsRoute
@@ -291,6 +304,13 @@ declare module '@tanstack/react-router' {
       path: '/dashboard'
       fullPath: '/dashboard'
       preLoaderRoute: typeof DashboardRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/dev-builder': {
+      id: '/dev-builder'
+      path: '/dev-builder'
+      fullPath: '/dev-builder'
+      preLoaderRoute: typeof DevBuilderRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/email': {
@@ -418,6 +438,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClientsRoute: ClientsRouteWithChildren,
   CodesRoute: CodesRoute,
   DashboardRoute: DashboardRoute,
+  DevBuilderRoute: DevBuilderRoute,
   EmailRoute: EmailRouteWithChildren,
   LoginRoute: LoginRoute,
   OfferingsRoute: OfferingsRoute,

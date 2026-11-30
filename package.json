@@ -10,7 +10,9 @@
     "start": "node .output/server/index.mjs",
     "preview": "vite preview --port 3000",
     "typecheck": "tsc --noEmit",
-    "check:google-redirect": "node scripts/check-google-redirect.mjs"
+    "check:google-redirect": "node scripts/check-google-redirect.mjs",
+    "check:storefront": "node scripts/check-storefront.ts",
+    "check:history": "node scripts/check-history.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

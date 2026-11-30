@@ -1,0 +1,1296 @@
+/* ==========================================================================
+   Storefront builder — Omnify-parity layout
+   Top bar · left panes · canvas · right inspector
+
+   The builder is a full-screen tool (it renders outside AppShell), so it owns the
+   viewport and scrolls its panes independently.
+   ========================================================================== */
+
+.nxb-root {
+  --nxb-rail: #111827;
+  --nxb-rail-muted: #94a3b8;
+  --nxb-canvas-bg: #eef1f5;
+  --nxb-line: #e3e7ec;
+  --nxb-line-strong: #cfd6df;
+  --nxb-ink: #111827;
+  --nxb-muted: #667085;
+  --nxb-accent: #0f766e;
+  --nxb-warn: #b45309;
+  --nxb-warn-soft: #fef3c7;
+  --nxb-live: #15803d;
+  --nxb-live-soft: #dcfce7;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--nxb-canvas-bg);
+  color: var(--nxb-ink);
+  font-family: var(--font-body);
+  overflow: hidden;
+}
+
+.nxb-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Top bar ------------------------------------------------------------ */
+
+.nxb-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: #fff;
+  border-bottom: 1px solid var(--nxb-line);
+  position: relative;
+  z-index: 30;
+  container-type: inline-size;
+  container-name: nxb-bar;
+}
+
+.nxb-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.nxb-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.nxb-bar-center {
+  display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.nxb-history {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  flex: 0 0 auto;
+}
+
+.nxb-bar-sep {
+  width: 1px;
+  height: 1.35rem;
+  background: var(--nxb-line);
+  flex: 0 0 auto;
+}
+
+.nxb-bar-sep-site {
+  /* The separator next to the name; dropped first when space is tight. */
+}
+
+.nxb-site-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.92rem;
+  letter-spacing: -0.01em;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nxb-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid transparent;
+  border-radius: 0.45rem;
+  background: transparent;
+  color: var(--nxb-ink);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.nxb-icon-btn:hover:not(:disabled) {
+  background: #f1f4f8;
+  border-color: var(--nxb-line);
+}
+
+.nxb-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.nxb-icon-btn-sm {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+.nxb-icon-btn:focus-visible,
+.nxb-btn:focus-visible,
+.nxb-seg-btn:focus-visible,
+.nxb-page-btn:focus-visible,
+.nxb-zoom-btn:focus-visible,
+.nxb-pill:focus-visible {
+  outline: 2px solid var(--nxb-accent);
+  outline-offset: 1px;
+}
+
+.nxb-page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--nxb-line-strong);
+  background: #fff;
+  border-radius: 0.45rem;
+  padding: 0.28rem 0.5rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--nxb-ink);
+  cursor: pointer;
+  max-width: 18rem;
+  overflow: hidden;
+}
+
+.nxb-page-btn:hover {
+  background: #f7f9fb;
+}
+
+.nxb-page-btn-label {
+  color: var(--nxb-muted);
+}
+
+.nxb-page-btn strong {
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nxb-seg {
+  display: inline-flex;
+  border: 1px solid var(--nxb-line-strong);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #fff;
+}
+
+.nxb-seg-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 1.95rem;
+  border: 0;
+  background: transparent;
+  color: var(--nxb-muted);
+  cursor: pointer;
+}
+
+.nxb-seg-btn + .nxb-seg-btn {
+  border-left: 1px solid var(--nxb-line);
+}
+
+.nxb-seg-btn:hover {
+  background: #f4f6f9;
+  color: var(--nxb-ink);
+}
+
+.nxb-seg-btn-active {
+  background: #111827;
+  color: #fff;
+}
+
+.nxb-seg-btn-active:hover {
+  background: #111827;
+  color: #fff;
+}
+
+.nxb-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  border: 0;
+  background: transparent;
+  padding: 0.3rem 0.35rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--nxb-muted);
+  cursor: pointer;
+  border-radius: 0.4rem;
+  white-space: nowrap;
+}
+
+.nxb-zoom-btn:hover {
+  background: #f1f4f8;
+  color: var(--nxb-ink);
+}
+
+.nxb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--nxb-line-strong);
+  background: #fff;
+  border-radius: 0.5rem;
+  padding: 0.4rem 0.7rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--nxb-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nxb-btn:hover:not(:disabled) {
+  background: #f7f9fb;
+}
+
+.nxb-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nxb-btn-primary {
+  background: #111827;
+  border-color: #111827;
+  color: #fff;
+  padding-inline: 1.05rem;
+}
+
+.nxb-btn-primary:hover:not(:disabled) {
+  background: #1f2937;
+}
+
+.nxb-pill-short {
+  display: none;
+}
+
+.nxb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid var(--nxb-line);
+  border-radius: 999px;
+  padding: 0.22rem 0.55rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--nxb-muted);
+  background: #fff;
+  cursor: default;
+  white-space: nowrap;
+}
+
+button.nxb-pill {
+  cursor: pointer;
+}
+
+.nxb-pill-warn {
+  background: var(--nxb-warn-soft);
+  border-color: #fde68a;
+  color: var(--nxb-warn);
+}
+
+.nxb-pill-live {
+  background: var(--nxb-live-soft);
+  border-color: #bbf7d0;
+  color: var(--nxb-live);
+  cursor: pointer;
+}
+
+.nxb-pill-muted {
+  background: #f4f6f9;
+  color: var(--nxb-muted);
+}
+
+.nxb-pill-clean {
+  color: var(--nxb-muted);
+}
+
+.nxb-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--nxb-warn);
+  flex: 0 0 auto;
+}
+
+.nxb-dot-live {
+  background: var(--nxb-live);
+}
+
+.nxb-save {
+  flex: 0 0 auto;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--nxb-muted);
+  white-space: nowrap;
+  padding: 0 0.15rem;
+}
+
+.nxb-save[data-busy='true'] {
+  color: var(--nxb-accent);
+}
+
+/* Narrower windows: shed the least important controls before anything overlaps. */
+@container nxb-bar (max-width: 1200px) {
+  .nxb-save {
+    display: none;
+  }
+}
+
+@container nxb-bar (max-width: 1080px) {
+  .nxb-site-name {
+    max-width: 8rem;
+  }
+  .nxb-page-btn {
+    max-width: 9rem;
+  }
+  .nxb-pill-clean {
+    display: none;
+  }
+}
+
+@container nxb-bar (max-width: 960px) {
+  .nxb-site-name,
+  .nxb-bar-sep-site {
+    display: none;
+  }
+}
+
+@container nxb-bar (max-width: 920px) {
+  .nxb-zoom-btn,
+  .nxb-pill-clean,
+  .nxb-pill-muted {
+    display: none;
+  }
+  /* The warning pill stays — it is the only "publish is pending" signal — but it
+     shrinks to a count so the bar still fits on a phone. */
+  .nxb-pill-long {
+    display: none;
+  }
+  .nxb-pill-short {
+    display: inline;
+  }
+  .nxb-btn span {
+    display: none;
+  }
+  .nxb-btn {
+    padding-inline: 0.5rem;
+  }
+}
+
+/* ---- Menus -------------------------------------------------------------- */
+
+.nxb-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.nxb-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 60;
+  min-width: 13rem;
+  max-width: min(24rem, 90vw);
+  padding: 0.3rem;
+  background: #fff;
+  border: 1px solid var(--nxb-line);
+  border-radius: 0.6rem;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+  display: grid;
+  gap: 0.1rem;
+  max-height: min(70vh, 32rem);
+  overflow-y: auto;
+}
+
+.nxb-menu-right {
+  left: auto;
+  right: 0;
+}
+
+.nxb-menu-sm {
+  min-width: 8rem;
+}
+
+.nxb-menu-page {
+  min-width: 18rem;
+}
+
+.nxb-menu-changes {
+  /* Fixed so it escapes the bar's overflow context; `top`/`left`/`width` are set
+     inline from the pill's measured rect (see clampToViewport). */
+  position: fixed;
+  right: auto;
+  transform: none;
+  min-width: 0;
+  max-height: min(60vh, 26rem);
+}
+
+.nxb-menu-help {
+  right: 0;
+  left: auto;
+  min-width: 18rem;
+}
+
+.nxb-menu-heading {
+  margin: 0.2rem 0.35rem 0.15rem;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--nxb-muted);
+}
+
+.nxb-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.4rem 0.45rem;
+  border-radius: 0.4rem;
+  font: inherit;
+  font-size: 0.82rem;
+  color: var(--nxb-ink);
+  cursor: pointer;
+}
+
+.nxb-menu-item:hover:not(:disabled) {
+  background: #f2f5f8;
+}
+
+.nxb-menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.nxb-menu-item-active {
+  background: #eef7f5;
+}
+
+.nxb-menu-item-main {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+.nxb-menu-item-sub {
+  display: block;
+  font-size: 0.7rem;
+  color: var(--nxb-muted);
+  font-weight: 500;
+}
+
+.nxb-menu-page .nxb-menu-item {
+  display: grid;
+  gap: 0.05rem;
+}
+
+.nxb-tag {
+  font-style: normal;
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--nxb-muted);
+  background: #eef2f6;
+  border-radius: 0.2rem;
+  padding: 0.05rem 0.25rem;
+}
+
+.nxb-change-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.05rem;
+}
+
+.nxb-change {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.35rem 0.4rem;
+  border-radius: 0.4rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.nxb-change:hover {
+  background: #f2f5f8;
+}
+
+.nxb-change-kind {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+  font-size: 0.58rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.08rem 0.3rem;
+  border-radius: 0.2rem;
+  background: #eef2f6;
+  color: var(--nxb-muted);
+}
+
+.nxb-change-kind[data-kind='added'] {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.nxb-change-kind[data-kind='removed'] {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.nxb-change-kind[data-kind='hidden'] {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.nxb-change-main {
+  min-width: 0;
+  display: grid;
+  gap: 0.05rem;
+}
+
+.nxb-change-main strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nxb-change-sub {
+  font-size: 0.7rem;
+  color: var(--nxb-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nxb-help-steps {
+  margin: 0 0 0.2rem;
+  padding-left: 1.1rem;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--nxb-ink);
+}
+
+.nxb-keys {
+  list-style: none;
+  margin: 0;
+  padding: 0 0.35rem;
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.78rem;
+  color: var(--nxb-muted);
+}
+
+.nxb-keys kbd {
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  background: #f1f4f8;
+  border: 1px solid var(--nxb-line);
+  border-radius: 0.25rem;
+  padding: 0.02rem 0.25rem;
+  color: var(--nxb-ink);
+}
+
+.nxb-menu-note {
+  margin: 0.3rem 0.35rem 0.2rem;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--nxb-muted);
+}
+
+/* ---- Message row -------------------------------------------------------- */
+
+.nxb-msg-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  background: #fff;
+  border-bottom: 1px solid var(--nxb-line);
+}
+
+.nxb-msg {
+  flex: 1;
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--nxb-accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nxb-msg-err {
+  color: #b91c1c;
+}
+
+/* ---- Panes -------------------------------------------------------------- */
+
+.nxb-panes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 17.5rem minmax(0, 1fr) 21.5rem;
+  gap: 0.6rem;
+  padding: 0.6rem;
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 1240px) {
+  .nxb-panes {
+    grid-template-columns: 15.5rem minmax(0, 1fr) 19.5rem;
+  }
+}
+
+.nxb-pane {
+  background: #fff;
+  border: 1px solid var(--nxb-line);
+  border-radius: 0.7rem;
+  box-shadow: 0 1px 2px rgba(17, 24, 39, 0.04);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nxb-canvas {
+  --nxb-canvas-chrome-h: 1.95rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+}
+
+.nxb-canvas-scroll {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 0;
+}
+
+/* `zoom` scales layout as well as paint, so this is the frame's real box: the
+   height is divided by the scale in JS to always fill the pane. */
+.nxb-canvas-frame {
+  /* The max-width comes from the viewport preset; the frame is always as wide as the
+     pane allows up to it, so Desktop fills and Tablet/Mobile show a gutter. */
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--nxb-line-strong);
+  border-radius: 0.7rem;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+  transition: max-width 180ms ease;
+  flex: 0 0 auto;
+}
+
+.nxb-canvas-chrome {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.35rem 0.55rem;
+  background: #f6f7f9;
+  border-bottom: 1px solid var(--nxb-line);
+}
+
+.nxb-dot-window {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: #dfe3e9;
+}
+
+.nxb-canvas-url {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0.35rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--nxb-line);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.66rem;
+  color: var(--nxb-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nxb-canvas-frame-inner {
+  display: block;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  background: #fff;
+}
+
+.nxb-canvas-hint {
+  margin: 0;
+  font-size: 0.7rem;
+  color: var(--nxb-muted);
+}
+
+.nxb-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-size: inherit;
+  color: var(--nxb-accent);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.nxb-preview-exit {
+  position: absolute;
+  bottom: 0.5rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 1px solid var(--nxb-line-strong);
+  background: #fff;
+  border-radius: 999px;
+  padding: 0.3rem 0.75rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+}
+
+.nxb-footnote {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.3rem 0.75rem 0.45rem;
+  font-size: 0.7rem;
+  color: var(--nxb-muted);
+  border-top: 1px solid var(--nxb-line);
+  background: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Left pane internals (layer tree, rail) ----------------------------- */
+
+.nxb-pane-left .nx-rail,
+.nxb-pane-left .nx-tree {
+  min-height: 0;
+}
+
+.nxb-pane-left .nx-tree {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.nxb-pane-right .nx-inspector {
+  min-height: 0;
+}
+
+
+/* ==========================================================================
+   Reused from the previous builder: the layer tree, section library and
+   inspector panel internals. Only the shell around them changed.
+   ========================================================================== */
+
+.nx-rail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.nx-rail-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--nx-line);
+  flex: 0 0 auto;
+}
+
+.nx-rail-tab {
+  flex: 1;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0.55rem 0.5rem;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  color: var(--nx-muted);
+  cursor: pointer;
+}
+
+.nx-rail-tab-active {
+  color: var(--nx-accent-deep);
+  border-bottom-color: var(--nx-accent);
+  background: var(--nx-accent-soft);
+}
+
+.nx-rail-foot {
+  border-top: 1px solid var(--nx-line);
+  padding: 0.4rem;
+  display: flex;
+  gap: 0.35rem;
+  flex: 0 0 auto;
+}
+
+.nx-rail-global {
+  flex: 1;
+  border: 1px solid var(--nx-line-strong);
+  background: #fff;
+  border-radius: 0.35rem;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--nx-slate);
+  cursor: pointer;
+}
+
+.nx-rail-global-active {
+  border-color: var(--nx-accent);
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent-deep);
+}
+
+.nx-tree {
+  overflow-y: auto;
+  padding: 0.45rem 0.4rem 0.6rem;
+  min-height: 0;
+  flex: 1;
+}
+
+.nx-tree-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.15rem 0.3rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--nx-muted);
+}
+
+.nx-tree-list,
+.nx-tree-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.nx-tree-children {
+  padding-left: 0.85rem;
+  border-left: 1px solid var(--nx-line);
+  margin-left: 0.55rem;
+}
+
+.nx-tree-children-2 {
+  padding-left: 0.75rem;
+  margin-left: 0.7rem;
+}
+
+.nx-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.35rem;
+  border-radius: 0.3rem;
+  cursor: pointer;
+  font-size: 0.83rem;
+  min-width: 0;
+}
+
+.nx-tree-row:hover {
+  background: #f3f6f8;
+}
+
+.nx-tree-row-active {
+  background: var(--nx-accent-soft);
+  box-shadow: inset 2px 0 0 var(--nx-accent);
+}
+
+.nx-tree-row-child {
+  font-size: 0.81rem;
+}
+
+.nx-tree-row-leaf {
+  font-size: 0.78rem;
+  color: var(--nx-slate);
+}
+
+.nx-tree-twisty {
+  flex: 0 0 auto;
+  width: 1rem;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 0.65rem;
+  color: var(--nx-muted);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.nx-tree-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.nx-tree-index {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 999px;
+  background: #eef2f6;
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: var(--nx-muted);
+}
+
+.nx-tree-badge {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--nx-muted);
+  background: #eef2f6;
+  border-radius: 0.2rem;
+  padding: 0.05rem 0.25rem;
+}
+
+.nx-tree-layer-hidden {
+  opacity: 0.55;
+}
+
+.nx-tree-layer-actions {
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.1rem 0.35rem 0.3rem 1.5rem;
+}
+
+.nx-tree-menu-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 0.25rem;
+  font-size: 0.9rem;
+  line-height: 1;
+  color: var(--nx-muted);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.nx-tree-menu {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0.1rem 0 0.3rem 1.05rem;
+  padding: 0.25rem;
+  border: 1px solid var(--nx-line);
+  border-radius: 0.35rem;
+  background: #fff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.09);
+}
+
+.nx-tree-menu button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 0.3rem 0.4rem;
+  border-radius: 0.25rem;
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--nx-slate);
+  cursor: pointer;
+}
+
+.nx-tree-menu button:hover:not(:disabled) {
+  background: var(--nx-accent-soft);
+}
+
+.nx-tree-menu button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.nx-tree-menu-danger {
+  color: var(--nx-danger) !important;
+}
+
+.nx-tree-empty {
+  padding: 0.25rem 0.35rem;
+  font-size: 0.76rem;
+  color: var(--nx-subtle);
+}
+
+.nx-tree-hint {
+  margin: 0.4rem 0.35rem 0;
+  font-size: 0.72rem;
+  color: var(--nx-subtle);
+  line-height: 1.4;
+}
+
+.nx-library-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.nx-library-item {
+  width: 100%;
+  display: grid;
+  gap: 0.1rem;
+  text-align: left;
+  border: 1px solid var(--nx-line);
+  border-radius: 0.4rem;
+  background: #fff;
+  padding: 0.45rem 0.55rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nx-library-item:hover {
+  border-color: var(--nx-accent);
+  background: var(--nx-accent-soft);
+}
+
+.nx-library-item strong {
+  font-size: 0.81rem;
+}
+
+.nx-library-item span {
+  font-size: 0.7rem;
+  color: var(--nx-muted);
+  line-height: 1.35;
+}
+
+/* ---- Right inspector ---- */
+
+.nx-inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.nx-inspector-head {
+  padding: 0.6rem 0.75rem 0.5rem;
+  border-bottom: 1px solid var(--nx-line);
+  flex: 0 0 auto;
+}
+
+.nx-inspector-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.nx-inspector-sub {
+  margin: 0.1rem 0 0;
+  font-size: 0.73rem;
+  color: var(--nx-muted);
+}
+
+.nx-inspector-body {
+  overflow-y: auto;
+  padding: 0.7rem 0.75rem 1rem;
+  min-height: 0;
+  flex: 1;
+}
+
+.nx-inspector-group {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.6rem 0.6rem 0.65rem;
+  border: 1px solid var(--nx-line);
+  border-radius: 0.45rem;
+  background: #fcfcfd;
+}
+
+.nx-inspector-group + .nx-inspector-group {
+  margin-top: 0;
+}
+
+.nx-inspector-group-title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--nx-muted);
+}
+
+.nx-inspector-links {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.nx-settings-tabs {
+  display: flex;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--nx-line);
+  flex: 0 0 auto;
+}
+
+.nx-settings-tab {
+  flex: 1 0 auto;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  padding: 0.45rem 0.55rem;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  color: var(--nx-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nx-settings-tab-active {
+  color: var(--nx-accent-deep);
+  border-bottom-color: var(--nx-accent);
+  background: var(--nx-accent-soft);
+}
+
+.nx-domain-card {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--nx-line);
+  border-radius: 0.4rem;
+  background: #f8fafc;
+  font-size: 0.8rem;
+}
+
+.nx-domain-card code {
+  font-size: 0.76rem;
+  word-break: break-all;
+}
+
+.nx-domain-card .nx-store-hint {
+  margin: 0;
+}
+
+/* ---- Narrow screens ----------------------------------------------------- */
+
+/* Below this the three panes cannot sit side by side, so they stack and the pane
+   row scrolls. Hiding a pane would strand its editor with no way to reach it. */
+@media (max-width: 1060px) {
+  .nxb-panes {
+    grid-template-columns: minmax(0, 1fr);
+    /* Explicit row height, not `auto`: an auto row shrinks to fit the container and
+       the panels get squeezed to a sliver instead of scrolling. */
+    grid-auto-rows: 62vh;
+    overflow-y: auto;
+    align-content: start;
+  }
+
+  .nxb-pane {
+    max-height: none;
+    height: 100%;
+  }
+
+  .nxb-pane-left {
+    order: 1;
+  }
+
+  .nxb-canvas {
+    order: 2;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .nxb-pane-right {
+    order: 3;
+  }
+}
+
+@media (max-width: 760px) {
+  .nxb-bar {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+  .nxb-bar-left {
+    flex: 1 1 100%;
+  }
+  .nxb-bar-center {
+    flex: 1 1 100%;
+    order: 3;
+  }
+  .nxb-site-name {
+    max-width: 7rem;
+  }
+  .nxb-pane {
+    max-height: 70vh;
+  }
+}
+
+/* Phone widths: the right-hand group must fit rather than bleed off-screen. */
+@media (max-width: 480px) {
+  .nxb-bar {
+    padding-inline: 0.5rem;
+  }
+  .nxb-bar-right {
+    gap: 0.2rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  .nxb-btn {
+    padding-inline: 0.45rem;
+  }
+  .nxb-preview-exit {
+    font-size: 0.72rem;
+  }
+}

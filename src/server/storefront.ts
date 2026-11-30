@@ -174,10 +174,18 @@ export const getStorefront = createServerFn({ method: 'POST' })
 
     let remoteThemes = await listRemoteThemes().catch(() => [] as ThemeSummary[])
 
+    // The published snapshot is what the "N unpublished changes" count measures the
+    // draft against. It is sanitised through the same path as the draft so both sides
+    // are normalised identically and the diff only reports real edits.
+    const publishedConfig = remotePublished?.config
+      ? sanitizeSiteConfig(remotePublished.config, siteOptions)
+      : null
+
     return {
       ownerSlug: slug,
       slugWasCreated: !remoteDraft,
       site: merged,
+      publishedConfig,
       draftError,
       synced,
       syncError,
@@ -311,6 +319,9 @@ export const publishStorefront = createServerFn({ method: 'POST' })
       publicPath: published.data.publicPath,
       publicUrl: publicUrl(slug),
       sandboxUrl: sandboxUrl(slug),
+      // Returned so the builder can reset its unpublished-change count without a
+      // round trip; it is exactly what `POST /publish` just snapshotted.
+      publishedConfig: site,
       site,
     }
   })
