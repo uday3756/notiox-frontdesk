@@ -159,11 +159,14 @@ export function StorefrontBuilder(props: BuilderProps) {
     if (title === null) return
     const nextTitle = title.trim() || page.title
     const nextSlug = uniquePageSlug(nextTitle, ordered, slug)
+    // Only warn when this exact page is live: a draft-only page has no links to
+    // break, and a site that has never published has no public URLs at all.
+    const liveUrl = isPageLive(page, pageUrls, publishedAt)
     if (
       nextSlug !== slug &&
-      publishedAt &&
+      liveUrl &&
       !window.confirm(
-        `This page is live at /${page.slug}. Renaming it to /${nextSlug} changes the URL — there are no redirects, so existing links will 404.\n\nContinue?`,
+        `This page is live at ${liveUrl}. Renaming it to /${nextSlug} changes the URL — there are no redirects, so existing links will 404.\n\nContinue?`,
       )
     ) {
       return
@@ -461,6 +464,19 @@ export function StorefrontBuilder(props: BuilderProps) {
       </div>
     </div>
   )
+}
+
+/**
+ * The public URL a page answers on, or null when it is not live. A page is only
+ * publicly reachable if the site has been published at least once *and* the page
+ * itself existed in that published snapshot — so a freshly added page must not
+ * trigger the "renaming breaks links" warning.
+ */
+function isPageLive(page: Page, pageUrls: PageUrls[], publishedAt: string | null): string | null {
+  if (!publishedAt) return null
+  const match = pageUrls.find((entry) => entry.slug === page.slug)
+  if (!match) return null
+  return match.publicUrl.replace(/^https?:\/\//, '')
 }
 
 async function fileToBase64(file: File): Promise<string> {
