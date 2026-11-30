@@ -88,6 +88,28 @@ const CASES = [
     },
     expect: 'https://notiox-frontdesk-git-main-uday3756s-projects.vercel.app/auth/google-calendar',
   },
+  {
+    // Copied from the main notiolive.com app, which uses GOOGLE_CALENDAR_* names
+    // and points its redirect at the www host. Front Desk must not inherit a
+    // redirect pointing at an origin that has no /auth/google-calendar route.
+    name: 'Main app GOOGLE_CALENDAR_REDIRECT_URI is overridden by Front Desk GOOGLE_REDIRECT_URI',
+    env: {
+      VERCEL_ENV: 'production',
+      VERCEL_PROJECT_PRODUCTION_URL: 'frontdesk.notiolive.com',
+      GOOGLE_CALENDAR_REDIRECT_URI: 'https://www.notiolive.com/api/auth/google/callback',
+      GOOGLE_REDIRECT_URI: 'https://frontdesk.notiolive.com/auth/google-calendar',
+    },
+    expect: 'https://frontdesk.notiolive.com/auth/google-calendar',
+  },
+  {
+    name: 'Copied GOOGLE_CALENDAR_REDIRECT_URI alone still lands on the Front Desk callback',
+    env: {
+      VERCEL_ENV: 'production',
+      VERCEL_PROJECT_PRODUCTION_URL: 'frontdesk.notiolive.com',
+      GOOGLE_CALENDAR_REDIRECT_URI: 'https://frontdesk.notiolive.com/auth/google-calendar',
+    },
+    expect: 'https://frontdesk.notiolive.com/auth/google-calendar',
+  },
 ]
 
 const expectedProductionUris = [
