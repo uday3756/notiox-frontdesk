@@ -1,0 +1,159 @@
+/**
+ * Thin client for the Notio Teams storefront host. Front Desk never renders the
+ * public page itself — it writes `SiteConfig` drafts and asks Notio Teams to
+ * snapshot them.
+ */
+
+import { env } from '~/lib/env'
+import type { SiteConfig, ThemeSummary } from '~/lib/storefront'
+
+const TIMEOUT_MS = 15_000
+
+export type NotioTeamsResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; status: number; error: string; detail?: unknown }
+
+interface PublishedSnapshot {
+  ownerSlug: string
+  publishedAt: string
+  publishedBy?: string
+  config?: unknown
+}
+
+export interface PublishResult {
+  ok: true
+  ownerSlug: string
+  publishedAt: string
+  publicPath: string
+}
+
+function baseUrl() {
+  return env.notioTeamsUrl().replace(/\/+$/, '')
+}
+
+export function sandboxUrl(ownerSlug: string) {
+  return `${baseUrl()}/sandbox/${encodeURIComponent(ownerSlug)}`
+}
+
+export function publicUrl(ownerSlug: string) {
+  return `${baseUrl()}/s/${encodeURIComponent(ownerSlug)}`
+}
+
+async function request<T>(
+  path: string,
+  init?: { method?: string; body?: unknown },
+): Promise<NotioTeamsResult<T>> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  try {
+    const res = await fetch(`${baseUrl()}${path}`, {
+      method: init?.method || 'GET',
+      headers: init?.body === undefined ? { Accept: 'application/json' } : {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: controller.signal,
+      cache: 'no-store',
+    })
+    const raw = await res.text()
+    let parsed: unknown = null
+    try {
+      parsed = raw ? JSON.parse(raw) : null
+    } catch {
+      parsed = null
+    }
+    if (!res.ok) {
+      const body = (parsed || {}) as { error?: string; detail?: unknown }
+      return {
+        ok: false,
+        status: res.status,
+        error: body.error || `Notio Teams returned ${res.status}`,
+        detail: body.detail,
+      }
+    }
+    return { ok: true, data: parsed as T }
+  } catch (e) {
+    const message =
+      e instanceof Error && e.name === 'AbortError'
+        ? `Notio Teams did not respond within ${TIMEOUT_MS / 1000}s`
+        : e instanceof Error
+          ? e.message
+          : 'Notio Teams request failed'
+    return { ok: false, status: 0, error: message }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function getRemoteDraft(ownerSlug: string): Promise<SiteConfig | null> {
+  const res = await request<SiteConfig>(`/api/sites/${encodeURIComponent(ownerSlug)}/draft`)
+  if (res.ok) return res.data
+  if (res.status === 404) return null
+  throw new Error(res.error)
+}
+
+export async function getRemotePublished(ownerSlug: string): Promise<PublishedSnapshot | null> {
+  const res = await request<PublishedSnapshot>(
+    `/api/sites/${encodeURIComponent(ownerSlug)}/published`,
+  )
+  if (res.ok) return res.data
+  if (res.status === 404) return null
+  // Published snapshots are informational — never block the editor on them.
+  return null
+}
+
+export async function putRemoteDraft(
+  ownerSlug: string,
+  site: SiteConfig,
+): Promise<NotioTeamsResult<{ ok: true; savedAt?: string }>> {
+  return request<{ ok: true; savedAt?: string }>(
+    `/api/sites/${encodeURIComponent(ownerSlug)}/draft`,
+    { method: 'PUT', body: site },
+  )
+}
+
+export async function publishRemoteDraft(
+  ownerSlug: string,
+  publishedBy: string,
+): Promise<NotioTeamsResult<PublishResult>> {
+  return request<PublishResult>(`/api/sites/${encodeURIComponent(ownerSlug)}/publish`, {
+    method: 'POST',
+    body: { publishedBy },
+  })
+}
+
+export async function listRemoteSites(): Promise<
+  { ownerSlug: string; businessName: string; hasPublished: boolean; publishedAt: string | null }[]
+> {
+  const res = await request<{
+    sites: {
+      ownerSlug: string
+      businessName: string
+      hasPublished: boolean
+      publishedAt: string | null
+    }[]
+  }>('/api/sites')
+  if (!res.ok) return []
+  return res.data.sites || []
+}
+
+export async function listRemoteThemes(): Promise<ThemeSummary[]> {
+  const res = await request<{ themes: ThemeSummary[] }>('/api/themes')
+  if (!res.ok) return []
+  return res.data.themes || []
+}
+
+/** Human-readable error for the UI, including zod issue lists from a 400. */
+export function describeFailure(
+  res: { error: string; detail?: unknown },
+): string {
+  const detail = res.detail
+  if (Array.isArray(detail) && detail.length) {
+    const first = detail[0] as { path?: unknown; message?: unknown }
+    const path = Array.isArray(first.path) ? first.path.join('.') : ''
+    const message = typeof first.message === 'string' ? first.message : 'invalid value'
+    return `${res.error}${path ? ` — ${path}: ${message}` : ` — ${message}`}`
+  }
+  return res.error
+}

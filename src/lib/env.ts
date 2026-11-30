@@ -104,6 +104,11 @@ export const env = {
     read('CONTACT_ADMIN_FORM_URL') ||
     read('VITE_CONTACT_ADMIN_FORM_URL') ||
     undefined,
+  /** Storefront host (Notio Teams). Public site + sandbox preview + publish API. */
+  notioTeamsUrl: () =>
+    (
+      envSoft('NOTIO_TEAMS_URL') || 'https://notio-teams.vercel.app'
+    ).replace(/\/+$/, ''),
 }
 
 /** Keys required for authenticated owner data (anon + URL). Service role is optional server-only. */

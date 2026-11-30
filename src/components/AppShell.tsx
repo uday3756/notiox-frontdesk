@@ -17,6 +17,12 @@ const BASE_TABS = [
   },
   { to: '/tasks', label: 'Tasks', icon: IconTasks, feature: 'tasks' as const },
   { to: '/offerings', label: 'Offerings', icon: IconOffer, feature: 'offerings' as const },
+  {
+    to: '/storefront',
+    label: 'Storefront',
+    icon: IconStore,
+    feature: 'storefront' as const,
+  },
   { to: '/calendar', label: 'Calendar', icon: IconCal, feature: 'calendar' as const },
   { to: '/codes', label: 'Codes', icon: IconCode, feature: 'codes' as const },
   { to: '/email', label: 'Email', icon: IconMail, feature: 'email' as const },
@@ -239,6 +245,26 @@ function IconOffer({ active }: { active: boolean }) {
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
       <path
         d="M4 7h16v12H4zM8 7V5h8v2"
+        stroke="currentColor"
+        strokeWidth={active ? 2.2 : 1.7}
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function IconStore({ active }: { active: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 9.5 5.6 4.5h12.8L20 9.5M4 9.5h16M4 9.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9.5"
+        stroke="currentColor"
+        strokeWidth={active ? 2.2 : 1.7}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+      <path
+        d="M9.5 20v-5.5h5V20"
         stroke="currentColor"
         strokeWidth={active ? 2.2 : 1.7}
         strokeLinejoin="round"

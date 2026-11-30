@@ -18,6 +18,7 @@ import { Route as EmailRouteImport } from './routes/email'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OfferingsRouteImport } from './routes/offerings'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as StorefrontRouteImport } from './routes/storefront'
 import { Route as TasksRouteImport } from './routes/tasks'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as AuthGoogleCalendarRouteImport } from './routes/auth.google-calendar'
@@ -72,6 +73,11 @@ const SettingsRoute = SettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StorefrontRoute = StorefrontRouteImport.update({
+  id: '/storefront',
+  path: '/storefront',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TasksRoute = TasksRouteImport.update({
   id: '/tasks',
   path: '/tasks',
@@ -123,6 +129,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
   '/settings': typeof SettingsRoute
+  '/storefront': typeof StorefrontRoute
   '/tasks': typeof TasksRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
@@ -140,6 +147,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
   '/settings': typeof SettingsRoute
+  '/storefront': typeof StorefrontRoute
   '/tasks': typeof TasksRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
@@ -160,6 +168,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
   '/settings': typeof SettingsRoute
+  '/storefront': typeof StorefrontRoute
   '/tasks': typeof TasksRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
@@ -181,6 +190,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/offerings'
     | '/settings'
+    | '/storefront'
     | '/tasks'
     | '/auth/callback'
     | '/auth/google-calendar'
@@ -198,6 +208,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/offerings'
     | '/settings'
+    | '/storefront'
     | '/tasks'
     | '/auth/callback'
     | '/auth/google-calendar'
@@ -217,6 +228,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/offerings'
     | '/settings'
+    | '/storefront'
     | '/tasks'
     | '/auth/callback'
     | '/auth/google-calendar'
@@ -237,6 +249,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   OfferingsRoute: typeof OfferingsRoute
   SettingsRoute: typeof SettingsRoute
+  StorefrontRoute: typeof StorefrontRoute
   TasksRoute: typeof TasksRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthGoogleCalendarRoute: typeof AuthGoogleCalendarRoute
@@ -306,6 +319,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/storefront': {
+      id: '/storefront'
+      path: '/storefront'
+      fullPath: '/storefront'
+      preLoaderRoute: typeof StorefrontRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tasks': {
@@ -402,6 +422,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   OfferingsRoute: OfferingsRoute,
   SettingsRoute: SettingsRoute,
+  StorefrontRoute: StorefrontRoute,
   TasksRoute: TasksRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   AuthGoogleCalendarRoute: AuthGoogleCalendarRoute,

@@ -30,6 +30,10 @@ const FeaturesContext = createContext<FeaturesContextValue | null>(null)
 /**
  * Loads `doctors.frontdesk_features` for the signed-in owner (via bootstrap /
  * RLS `user_id = auth.uid()`). Missing session → idle (login / public routes).
+ *
+ * A refetch (window focus, auth event) keeps the current features on screen
+ * instead of dropping back to `loading`: `FeatureGate` unmounts its children
+ * while loading, and that would blow away any editor state on the page.
  */
 export function FeaturesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<FeaturesState>({ status: 'idle' })
@@ -40,7 +44,9 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
       setState({ status: 'idle' })
       return
     }
-    setState({ status: 'loading' })
+    setState((prev) =>
+      prev.status === 'ready' || prev.status === 'error' ? prev : { status: 'loading' },
+    )
     try {
       const boot = await getBootstrap({ data: { accessToken: token } })
       const features = normalizeFrontdeskFeatures(
@@ -49,11 +55,11 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
       setState({ status: 'ready', features })
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Failed to load features'
-      setState({
-        status: 'error',
-        message,
-        features: emptyFrontdeskFeatures(false),
-      })
+      setState((prev) =>
+        prev.status === 'ready' || prev.status === 'error'
+          ? prev
+          : { status: 'error', message, features: emptyFrontdeskFeatures(false) },
+      )
     }
   }, [])
 
