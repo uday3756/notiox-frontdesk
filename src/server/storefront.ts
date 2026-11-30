@@ -10,20 +10,22 @@ import {
   siteFingerprint,
   type SiteConfig,
   type ThemeSummary,
-} from '~/lib/storefront'
+} from '~/lib/site-config'
 import {
   describeFailure,
   getRemoteDraft,
   getRemotePublished,
   listRemoteSites,
   listRemoteThemes,
+  notioTeamsBaseUrl,
   publicUrl,
   publishRemoteDraft,
   putRemoteDraft,
   sandboxUrl,
 } from '~/server/notio-teams'
-import { loadWorkspace, saveWorkspacePatch } from '~/server/fd-store'
+import { DEFAULT_VIRTUAL_DOMAIN, loadWorkspace, saveWorkspacePatch } from '~/server/fd-store'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
+import { STOREFRONT_CNAME_TARGET } from '~/server/storefront-domains'
 
 const tokenInput = z.object({
   accessToken: z.string().min(10).optional(),
@@ -187,8 +189,24 @@ export const getStorefront = createServerFn({ method: 'POST' })
           }
         : null,
       lastPublishedByDesk: blob.storefront?.lastPublishedAt || null,
+      domains: {
+        providerHost: notioTeamsBaseUrl().replace(/^https?:\/\//, ''),
+        virtualDomain: DEFAULT_VIRTUAL_DOMAIN,
+        virtualSubdomain: blob.storefront?.virtualSubdomain || slug,
+        virtualHost: `${blob.storefront?.virtualSubdomain || slug}.${DEFAULT_VIRTUAL_DOMAIN}`,
+        customDomain: blob.storefront?.customDomain || null,
+        customDomainVerified: blob.storefront?.customDomainVerified === true,
+        cnameTarget: STOREFRONT_CNAME_TARGET,
+      },
       sandboxUrl: sandboxUrl(slug),
       publicUrl: publicUrl(slug),
+      pageUrls: merged.pages.map((page) => ({
+        slug: page.slug,
+        title: page.title,
+        isHome: page.isHome,
+        sandboxUrl: sandboxUrl(slug, page.isHome ? undefined : page.slug),
+        publicUrl: publicUrl(slug, page.isHome ? undefined : page.slug),
+      })),
       offeringCount: merged.offerings.length,
       frontdeskOfferingCount: offerings.length,
       authenticated: true as const,

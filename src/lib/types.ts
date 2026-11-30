@@ -106,11 +106,38 @@ export interface OwnerSmtpConfig {
   from: string
 }
 
-/** Where this owner's storefront lives on Notio Teams (`/sandbox/:slug`, `/s/:slug`). */
+/**
+ * Where this owner's storefront lives on Notio Teams (`/sandbox/:slug`, `/s/:slug`),
+ * plus the domain settings Front Desk owns on the owner's behalf.
+ *
+ * `customDomain` is what the owner wants to serve the site on. Front Desk records
+ * the request; DNS + Vercel domain attachment is done in Back Office, so this is a
+ * pending request until `customDomainVerified` flips.
+ */
 export interface OwnerStorefrontLink {
   ownerSlug: string
   lastPublishedAt: string | null
+  customDomain?: string | null
+  customDomainVerified?: boolean
+  /** Subdomain of the Front Desk virtual domain, e.g. `clinic` → clinic.desk.example.com */
+  virtualSubdomain?: string | null
 }
+
+/** Resolved domain state handed to the builder's Site Settings panel. */
+export interface StorefrontDomains {
+  /** Notio Teams origin serving the site today. */
+  providerHost: string
+  /** Free subdomain on the Front Desk virtual domain, if one is assigned. */
+  virtualDomain: string | null
+  virtualSubdomain: string
+  virtualHost: string
+  /** Owner-requested custom domain. */
+  customDomain: string | null
+  customDomainVerified: boolean
+  /** DNS target the owner must point a CNAME at. */
+  cnameTarget: string
+}
+
 
 export interface OwnerSmtpPublic {
   host: string
