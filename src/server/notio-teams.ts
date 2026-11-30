@@ -5,7 +5,7 @@
  */
 
 import { env } from '~/lib/env'
-import type { SiteConfig, ThemeSummary } from '~/lib/storefront'
+import type { SiteConfig, ThemeSummary } from '~/lib/site-config'
 
 const TIMEOUT_MS = 15_000
 
@@ -31,12 +31,19 @@ function baseUrl() {
   return env.notioTeamsUrl().replace(/\/+$/, '')
 }
 
-export function sandboxUrl(ownerSlug: string) {
-  return `${baseUrl()}/sandbox/${encodeURIComponent(ownerSlug)}`
+/** Notio Teams origin, for resolving renderer-relative media paths. */
+export function notioTeamsBaseUrl() {
+  return baseUrl()
 }
 
-export function publicUrl(ownerSlug: string) {
-  return `${baseUrl()}/s/${encodeURIComponent(ownerSlug)}`
+export function sandboxUrl(ownerSlug: string, pageSlug?: string) {
+  const base = `${baseUrl()}/sandbox/${encodeURIComponent(ownerSlug)}`
+  return pageSlug ? `${base}/${encodeURIComponent(pageSlug)}` : base
+}
+
+export function publicUrl(ownerSlug: string, pageSlug?: string) {
+  const base = `${baseUrl()}/s/${encodeURIComponent(ownerSlug)}`
+  return pageSlug ? `${base}/${encodeURIComponent(pageSlug)}` : base
 }
 
 async function request<T>(
