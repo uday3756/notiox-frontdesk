@@ -13,10 +13,11 @@ export type NotioTeamsResult<T> =
   | { ok: true; data: T }
   | { ok: false; status: number; error: string; detail?: unknown }
 
-interface PublishedSnapshot {
+export interface PublishedSnapshot {
   ownerSlug: string
   publishedAt: string
   publishedBy?: string
+  /** The published `SiteConfig`. Not re-validated here; callers sanitise it. */
   config?: unknown
 }
 

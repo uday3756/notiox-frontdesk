@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fixture storefront</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "IBM Plex Sans", system-ui, sans-serif;
+        background: #fbf9f6;
+        color: #1c1a17;
+      }
+      nav {
+        display: flex; align-items: center; gap: 24px;
+        padding: 14px 28px; border-bottom: 1px solid #e6e0d6;
+        background: #fff; font-weight: 600; font-size: 14px;
+      }
+      nav span { color: #6b655c; font-weight: 500; }
+      nav strong { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+      .mark {
+        display: grid; place-items: center; width: 26px; height: 26px;
+        border-radius: 7px; background: #1f5f52; color: #fdfcf9; font-size: 11px;
+      }
+      section {
+        padding: 46px 28px; border-bottom: 1px solid #e6e0d6;
+        max-width: 1080px; margin: 0 auto;
+      }
+      section[data-id="hero-1"] { background: linear-gradient(135deg, #e8f0ec, #f6efe4); }
+      .eyebrow {
+        text-transform: uppercase; letter-spacing: .18em; font-size: 11px;
+        color: #1f5f52; margin: 0 0 10px;
+      }
+      h1 { font-family: Georgia, serif; font-size: 40px; margin: 0 0 12px; line-height: 1.1; }
+      h2 { font-family: Georgia, serif; font-size: 24px; margin: 0 0 8px; }
+      p { margin: 0 0 14px; color: #6b655c; max-width: 52ch; line-height: 1.6; }
+      .btn {
+        display: inline-block; padding: 11px 20px; border-radius: 18px;
+        background: #1f5f52; color: #fdfcf9; font-size: 14px; font-weight: 600;
+      }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
+      .card { background: #fff; border: 1px solid #e6e0d6; border-radius: 14px; padding: 18px; }
+      footer { padding: 26px 28px; color: #6b655c; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <strong><span class="mark">LL</span> Little Leaps Gymnastics</strong>
+      <span>Home</span><span>Classes</span><span>Contact</span>
+    </nav>
+
+    <section data-id="hero-1">
+      <p class="eyebrow">Ready, set, tumble</p>
+      <h1>Little leaps. Big confidence.</h1>
+      <p>Fixture content for the builder harness — it stands in for the Notio Teams renderer so the
+        frame, zoom and canvas chrome can be checked without a deploy.</p>
+      <span class="btn">See the schedule</span>
+    </section>
+
+    <section data-id="timeline-1">
+      <h2>How a term works</h2>
+      <p>Six steps from the first trial class to the end-of-term showcase.</p>
+    </section>
+
+    <section data-id="offerings-1">
+      <h2>Classes</h2>
+      <p>Small groups, one coach, one goal: confidence.</p>
+      <div class="grid">
+        <div class="card"><strong>Mini movers</strong><p style="margin:6px 0 0">45 minutes · ages 2-4</p></div>
+        <div class="card"><strong>Little leaps</strong><p style="margin:6px 0 0">60 minutes · ages 5-7</p></div>
+        <div class="card"><strong>Big bounds</strong><p style="margin:6px 0 0">75 minutes · ages 8-11</p></div>
+      </div>
+    </section>
+
+    <section data-id="cta-1">
+      <h2>Book a trial class</h2>
+      <p>One free session so you can meet the coach before you commit.</p>
+      <span class="btn">See the schedule</span>
+    </section>
+
+    <section data-id="imageText-1">
+      <h2>Meet the coaches</h2>
+      <p>Every coach is credentialed, first-aid trained and mildly obsessed with cartwheels.</p>
+    </section>
+
+    <section data-id="category-1">
+      <h2>By age group</h2>
+      <p>Toddlers, little leapers and big bounds.</p>
+    </section>
+
+    <footer>© Little Leaps Gymnastics · Fixture preview</footer>
+  </body>
+</html>

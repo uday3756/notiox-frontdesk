@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from '~/components/storefront/icons'
 import { Inspector } from '~/components/storefront/inspector'
 import { LayerTree, type Selection } from '~/components/storefront/layer-tree'
 import { SiteSettings, type SettingsTab } from '~/components/storefront/site-settings'
+import { TopBar, VIEWPORTS, ZOOM_STEPS, type Viewport, type Zoom } from '~/components/storefront/top-bar'
+import { useHistory } from '~/components/storefront/use-history'
 import {
   defaultSection,
   homePage,
@@ -16,6 +19,7 @@ import {
   type SiteConfig,
   type ThemeSummary,
 } from '~/lib/site-config'
+import { diffSiteConfig, summariseChanges, type SiteChange } from '~/lib/site-diff'
 import { getAccessToken } from '~/lib/session'
 import { uploadStorefrontMedia } from '~/server/storefront-media'
 import type { StorefrontDomains } from '~/lib/types'
@@ -28,23 +32,17 @@ export interface PageUrls {
   publicUrl: string
 }
 
-type Viewport = 'desktop' | 'tablet' | 'mobile'
-
-const VIEWPORTS: { id: Viewport; label: string; width: string }[] = [
-  { id: 'desktop', label: 'Desktop', width: '100%' },
-  { id: 'tablet', label: 'Tablet', width: '820px' },
-  { id: 'mobile', label: 'Mobile', width: '390px' },
-]
-
 export interface BuilderProps {
-  site: SiteConfig
-  setSite: (mutate: (site: SiteConfig) => SiteConfig) => void
+  /** The draft exactly as the server last confirmed it. */
+  savedSite: SiteConfig
+  /** The last published snapshot, for the unpublished-change count. */
+  publishedSite: SiteConfig | null
   themes: ThemeSummary[]
   pageUrls: PageUrls[]
   busy: null | 'save' | 'publish' | 'sync'
-  dirty: boolean
-  onSave: () => Promise<void>
-  onPublish: () => Promise<void>
+  saving: boolean
+  onSave: (site: SiteConfig) => Promise<SiteConfig | null>
+  onPublish: (site: SiteConfig) => Promise<SiteConfig | null>
   onSync: () => Promise<void>
   publishedAt: string | null
   sandboxUrl: string
@@ -56,16 +54,26 @@ export interface BuilderProps {
   domainsMsg: { kind: 'ok' | 'err'; text: string } | null
   msg: { kind: 'ok' | 'err'; text: string } | null
   setMsg: (msg: { kind: 'ok' | 'err'; text: string } | null) => void
+  /** Navigate back to the Front Desk home tab. */
+  onExit: () => void
+  /** Replace the server-side baseline after a reload/publish. */
+  onBaseline: (site: SiteConfig) => void
 }
 
+const ZOOM_STORAGE_KEY = 'nxfd.storefront.zoom'
+
 /**
- * Omnify-style three-pane builder: a left rail with the page/layer tree, the
- * sandbox in the middle with a viewport toggle, and a right inspector that
- * follows the selected layer (or Site Settings).
+ * Omnify-style builder: a top bar that owns history and publishing, a rail of
+ * panels on the left, the sandbox canvas in the middle, and the inspector on the
+ * right. Edits are held in an undo stack and saved automatically.
  */
 export function StorefrontBuilder(props: BuilderProps) {
-  const { site, setSite, pageUrls, busy, dirty, onSave, onPublish, publishedAt } = props
-  const ordered = sortedPages(site)
+  const { savedSite, publishedSite, pageUrls, busy, onSave, onPublish, publishedAt } = props
+
+  const history = useHistory<SiteConfig>(savedSite, { limit: 80, coalesceMs: 700 })
+  const site = history.present
+
+  const ordered = useMemo(() => sortedPages(site), [site])
 
   const [activePageSlug, setActivePageSlug] = useState(() => homePage(site).slug)
   const [selection, setSelection] = useState<Selection>({
@@ -75,13 +83,39 @@ export function StorefrontBuilder(props: BuilderProps) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('brand')
   const [viewport, setViewport] = useState<Viewport>('desktop')
+  const [zoom, setZoom] = useState<Zoom>(() => readZoom())
   const [previewKey, setPreviewKey] = useState(0)
+  const [previewMode, setPreviewMode] = useState(false)
   const [domains, setDomains] = useState<StorefrontDomains>(props.domains)
   const [domainDraft, setDomainDraft] = useState({
     virtualSubdomain: props.domains.virtualSubdomain,
     customDomain: props.domains.customDomain || '',
   })
   const lastPagesKey = useRef('')
+
+  /**
+   * Height available to the framed canvas, measured rather than derived from a
+   * percentage: the frame sits inside a scroll container, and a percentage height
+   * would resolve against the container once it had already grown.
+   */
+  const canvasRef = useRef<HTMLElement | null>(null)
+  const [canvasHeight, setCanvasHeight] = useState(0)
+
+  useEffect(() => {
+    const element = canvasRef.current
+    if (!element) return
+    function measure() {
+      const scroller = element?.querySelector('.nxb-canvas-scroll')
+      if (!scroller) return
+      // The scroll viewport's full height is the frame's budget: the frame contains
+      // the chrome strip and the iframe, and the iframe takes the rest via flex.
+      setCanvasHeight(Math.max(160, Math.floor(scroller.clientHeight)))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
   // Follow external changes to the page list (add / delete / refetch).
   const pagesKey = ordered.map((p) => p.slug).join('|')
@@ -104,6 +138,88 @@ export function StorefrontBuilder(props: BuilderProps) {
 
   const activePage = ordered.find((p) => p.slug === activePageSlug) ?? ordered[0]!
 
+  /* ---------------- changes + autosave ---------------- */
+
+  /**
+   * "Unpublished changes" means: differs from what visitors can see right now. That
+   * is the published snapshot, never the saved draft — autosave would otherwise move
+   * the baseline on every keystroke and the count would always read zero.
+   *
+   * A site that has never published has no live version at all; the "Not published"
+   * pill says so, and there is nothing meaningful to diff against.
+   */
+  const publishedChanges = useMemo(
+    () => (publishedSite ? diffSiteConfig(publishedSite, site) : []),
+    [publishedSite, site],
+  )
+
+  /** Everything not yet saved — drives the "Saving…" state, not the pill. */
+  const unsavedChanges = useMemo(() => diffSiteConfig(savedSite, site), [savedSite, site])
+
+  const dirty = unsavedChanges.length > 0
+
+  const siteRef = useRef(site)
+  siteRef.current = site
+  const dirtyRef = useRef(dirty)
+  dirtyRef.current = dirty
+
+  // Debounced autosave: the top bar has no Save button, so every edit must land.
+  useEffect(() => {
+    if (!dirty || busy !== null) return
+    const timer = window.setTimeout(() => {
+      if (!dirtyRef.current) return
+      void onSave(siteRef.current)
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [site, dirty, busy, onSave])
+
+  // A reload, sync or publish brings a new baseline: adopt it without adding an
+  // undo step, and drop the redo stack (it points at pre-baseline documents).
+  useEffect(() => {
+    if (diffSiteConfig(history.present, savedSite).length === 0) return
+    if (dirtyRef.current) return
+    history.reset(savedSite)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedSite])
+
+  /* ---------------- keyboard ---------------- */
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null
+      const typing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+
+      const mod = event.metaKey || event.ctrlKey
+      if (mod && event.key.toLowerCase() === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) history.redo()
+        else history.undo()
+        return
+      }
+      if (mod && event.key.toLowerCase() === 'd' && !typing) {
+        if (selection.kind === 'section') {
+          event.preventDefault()
+          duplicateSection(selection.sectionId)
+        }
+        return
+      }
+      if (event.key === 'Escape' && !typing) {
+        setPreviewMode(false)
+        setSelection({ kind: 'page', pageSlug: activePage.slug })
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history, selection, activePage.slug])
+
+  /* ---------------- media ---------------- */
+
   const upload = useCallback(async (file: File) => {
     const accessToken = (await getAccessToken()) || undefined
     const data = await fileToBase64(file)
@@ -118,18 +234,22 @@ export function StorefrontBuilder(props: BuilderProps) {
     return { url: result.url, type: result.type }
   }, [])
 
+  /* ---------------- pages ---------------- */
+
   const patchPages = useCallback(
-    (next: Page[]) => setSite((current) => ({ ...current, pages: reindexPages(next) })),
-    [setSite],
+    (next: Page[], coalesceKey?: string) =>
+      history.set((current) => ({ ...current, pages: reindexPages(next) }), { coalesceKey }),
+    [history],
   )
 
   const patchSections = useCallback(
-    (pageSlug: string, sections: Section[]) =>
-      patchPages(ordered.map((p) => (p.slug === pageSlug ? { ...p, sections } : p))),
+    (pageSlug: string, sections: Section[], coalesceKey?: string) =>
+      patchPages(
+        ordered.map((p) => (p.slug === pageSlug ? { ...p, sections } : p)),
+        coalesceKey,
+      ),
     [ordered, patchPages],
   )
-
-  /* ---------------- pages ---------------- */
 
   function addPage() {
     const title = window.prompt('New page name', 'Services')
@@ -148,7 +268,7 @@ export function StorefrontBuilder(props: BuilderProps) {
     setSelection({ kind: 'page', pageSlug: page.slug })
     props.setMsg({
       kind: 'ok',
-      text: `Added “${page.title}”. Add sections from the Sections tab.`,
+      text: `Added “${page.title}”. Add sections from the Sections panel.`,
     })
   }
 
@@ -217,53 +337,65 @@ export function StorefrontBuilder(props: BuilderProps) {
 
   /* ---------------- sections ---------------- */
 
-  const switchPage = (slug: string) => {
-    setActivePageSlug(slug)
-    setSettingsOpen(false)
-    setSelection((current) =>
-      current.kind === 'footer' || current.kind === 'popup'
-        ? current
-        : { kind: 'page', pageSlug: slug },
-    )
-  }
+  const switchPage = useCallback(
+    (slug: string) => {
+      setActivePageSlug(slug)
+      setSettingsOpen(false)
+      setPreviewMode(false)
+      setSelection((current) =>
+        current.kind === 'footer' || current.kind === 'popup'
+          ? current
+          : { kind: 'page', pageSlug: slug },
+      )
+    },
+    [],
+  )
 
-  function addSection(type: SectionType) {
+  function addSection(type: SectionType, pageSlug = activePage.slug) {
     const section = defaultSection(type)
-    patchSections(activePage.slug, [...activePage.sections, section])
-    setSelection({ kind: 'section', pageSlug: activePage.slug, sectionId: section.id })
+    const page = ordered.find((p) => p.slug === pageSlug) ?? activePage
+    patchSections(page.slug, [...page.sections, section])
+    setActivePageSlug(page.slug)
+    setSelection({ kind: 'section', pageSlug: page.slug, sectionId: section.id })
   }
 
-  function moveSection(id: string, direction: -1 | 1) {
-    const index = activePage.sections.findIndex((s) => s.id === id)
+  function moveSection(id: string, direction: -1 | 1, pageSlug = activePage.slug) {
+    const page = ordered.find((p) => p.slug === pageSlug) ?? activePage
+    const index = page.sections.findIndex((s) => s.id === id)
     if (index < 0) return
-    patchSections(activePage.slug, moveItem(activePage.sections, index, index + direction))
+    const target = index + direction
+    if (target < 0 || target >= page.sections.length) return
+    patchSections(page.slug, moveItem(page.sections, index, target))
   }
 
-  function removeSection(id: string) {
+  function removeSection(id: string, pageSlug = activePage.slug) {
+    const page = ordered.find((p) => p.slug === pageSlug) ?? activePage
     patchSections(
-      activePage.slug,
-      activePage.sections.filter((s) => s.id !== id),
+      page.slug,
+      page.sections.filter((s) => s.id !== id),
     )
-    setSelection({ kind: 'page', pageSlug: activePage.slug })
+    setSelection({ kind: 'page', pageSlug: page.slug })
   }
 
-  function duplicateSection(id: string) {
-    const index = activePage.sections.findIndex((s) => s.id === id)
+  function duplicateSection(id: string, pageSlug = activePage.slug) {
+    const page = ordered.find((p) => p.slug === pageSlug) ?? activePage
+    const index = page.sections.findIndex((s) => s.id === id)
     if (index < 0) return
-    const copy = structuredClone(activePage.sections[index]!) as Section
+    const copy = structuredClone(page.sections[index]!) as Section
     copy.id = newId(copy.type)
     if (copy.type === 'timeline') copy.items = copy.items.map((i) => ({ ...i, id: newId('item') }))
     if (copy.type === 'columns') copy.columns = copy.columns.map((c) => ({ ...c, id: newId('col') }))
-    const next = [...activePage.sections]
+    const next = [...page.sections]
     next.splice(index + 1, 0, copy)
-    patchSections(activePage.slug, next)
-    setSelection({ kind: 'section', pageSlug: activePage.slug, sectionId: copy.id })
+    patchSections(page.slug, next)
+    setSelection({ kind: 'section', pageSlug: page.slug, sectionId: copy.id })
   }
 
-  function toggleHidden(id: string) {
+  function toggleHidden(id: string, pageSlug = activePage.slug) {
+    const page = ordered.find((p) => p.slug === pageSlug) ?? activePage
     patchSections(
-      activePage.slug,
-      activePage.sections.map((s) => (s.id === id ? { ...s, hidden: !s.hidden } : s)),
+      page.slug,
+      page.sections.map((s) => (s.id === id ? { ...s, hidden: !s.hidden } : s)),
     )
   }
 
@@ -274,82 +406,108 @@ export function StorefrontBuilder(props: BuilderProps) {
     [props],
   )
 
+  /* ---------------- preview + zoom ---------------- */
+
+  const activeViewport = VIEWPORTS.find((v) => v.id === viewport)!
+
+  function changeZoom(next: Zoom) {
+    setZoom(next)
+    try {
+      window.localStorage.setItem(ZOOM_STORAGE_KEY, String(next))
+    } catch {
+      /* private mode — zoom simply does not persist */
+    }
+  }
+
+  const handleSave = useCallback(async () => {
+    await onSave(siteRef.current)
+  }, [onSave])
+  void handleSave
+
+  const handlePublish = useCallback(async () => {
+    const published = await onPublish(siteRef.current)
+    if (published) history.reset(published)
+  }, [onPublish, history])
+
   const previewUrl =
     pageUrls.find((p) => p.slug === activePage.slug)?.sandboxUrl ?? props.sandboxUrl
-  const activeViewport = VIEWPORTS.find((v) => v.id === viewport)!
-  const sectionCount = useMemo(
-    () => ordered.reduce((total, page) => total + page.sections.length, 0),
-    [ordered],
+
+  const selectChange = useCallback(
+    (change: SiteChange) => {
+      if (change.pageSlug && change.pageSlug !== activePageSlug) {
+        setActivePageSlug(change.pageSlug)
+      }
+      if (change.sectionId && change.pageSlug) {
+        setSelection({
+          kind: 'section',
+          pageSlug: change.pageSlug,
+          sectionId: change.sectionId,
+        })
+        setSettingsOpen(false)
+      } else if (change.pageSlug) {
+        setSelection({ kind: 'page', pageSlug: change.pageSlug })
+        setSettingsOpen(false)
+      } else {
+        setSettingsOpen(true)
+        setSettingsTab('brand')
+      }
+    },
+    [activePageSlug],
   )
 
   return (
-    <div className="nx-builder">
-      <div className="nx-builder-bar">
-        <div className="nx-builder-bar-left">
-          <button
-            type="button"
-            className={settingsOpen ? 'nx-builder-btn nx-builder-btn-active' : 'nx-builder-btn'}
-            aria-pressed={settingsOpen}
-            onClick={() => setSettingsOpen(true)}
-          >
-            Site settings
-          </button>
-          <span className="nx-builder-divider" />
-          <span className="nx-builder-meta">
-            {ordered.length} {ordered.length === 1 ? 'page' : 'pages'} · {sectionCount} sections ·{' '}
-            {site.offerings.length} offerings
-            {props.frontdeskOfferingCount !== site.offerings.length
-              ? ` (${props.frontdeskOfferingCount} in Front Desk)`
-              : ''}
-          </span>
-        </div>
-
-        <div className="nx-builder-bar-center" role="group" aria-label="Preview width">
-          {VIEWPORTS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={viewport === item.id ? 'nx-builder-btn nx-builder-btn-active' : 'nx-builder-btn'}
-              aria-pressed={viewport === item.id}
-              onClick={() => setViewport(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="nx-builder-bar-right">
-          {dirty ? <span className="nx-builder-dirty">Unsaved</span> : null}
-          <button
-            type="button"
-            className="nx-btn nx-btn-ghost"
-            onClick={() => void onSave()}
-            disabled={busy !== null || !dirty}
-          >
-            {busy === 'save' ? 'Saving…' : 'Save draft'}
-          </button>
-          <button
-            type="button"
-            className="nx-btn nx-btn-primary"
-            onClick={() => void onPublish()}
-            disabled={busy !== null}
-          >
-            {busy === 'publish' ? 'Publishing…' : 'Publish'}
-          </button>
-        </div>
-      </div>
+    <div className="nxb-root">
+      <TopBar
+        site={site}
+        activePageSlug={activePage.slug}
+        viewport={viewport}
+        zoom={zoom}
+        changes={publishedChanges}
+        publishedAt={publishedAt}
+        publicUrl={props.publicUrl}
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
+        busy={busy}
+        saved={!dirty && !props.saving}
+        publishBlockedReason={null}
+        onBack={props.onExit}
+        onUndo={history.undo}
+        onRedo={history.redo}
+        onSelectPage={switchPage}
+        onToggleViewport={setViewport}
+        onZoom={changeZoom}
+        onPreview={() => setPreviewMode((on) => !on)}
+        onPublish={() => void handlePublish()}
+        onOpenSandbox={() => window.open(previewUrl, '_blank', 'noopener,noreferrer')}
+        onOpenLive={() => window.open(props.publicUrl, '_blank', 'noopener,noreferrer')}
+        onCopyPageLink={() => {
+          const url = pageUrls.find((p) => p.slug === activePage.slug)?.publicUrl ?? props.publicUrl
+          void navigator.clipboard?.writeText(url).catch(() => undefined)
+        }}
+        onSelectChange={selectChange}
+      />
 
       {props.msg ? (
-        <p
-          className={props.msg.kind === 'ok' ? 'nx-builder-msg' : 'nx-builder-msg nx-builder-msg-err'}
-          role="status"
-        >
-          {props.msg.text}
-        </p>
+        <div className="nxb-msg-row">
+          <p
+            className={props.msg.kind === 'ok' ? 'nxb-msg' : 'nxb-msg nxb-msg-err'}
+            role="status"
+          >
+            {props.msg.text}
+          </p>
+          <button
+            type="button"
+            className="nxb-icon-btn"
+            aria-label="Dismiss message"
+            onClick={() => props.setMsg(null)}
+          >
+            <Icon name="close" size={15} />
+          </button>
+        </div>
       ) : null}
 
-      <div className="nx-builder-panes">
-        <aside className="nx-builder-left" aria-label="Pages and layers">
+      <div className="nxb-panes">
+        <aside className="nxb-pane nxb-pane-left" aria-label="Pages and layers">
           <LayerTree
             site={site}
             pages={ordered}
@@ -377,61 +535,83 @@ export function StorefrontBuilder(props: BuilderProps) {
           />
         </aside>
 
-        <section className="nx-builder-canvas" aria-label="Sandbox preview">
-          <div className="nx-canvas-frame" style={{ maxWidth: activeViewport.width }}>
-            <div className="nx-canvas-chrome">
-              <span className="nx-store-dot" />
-              <span className="nx-store-dot" />
-              <span className="nx-store-dot" />
-              <span className="nx-canvas-url">
-                {activePage.isHome
-                  ? props.sandboxUrl.replace(/^https?:\/\//, '')
-                  : `${props.sandboxUrl.replace(/^https?:\/\//, '')}/${activePage.slug}`}
-              </span>
+        <section className="nxb-canvas" aria-label="Storefront preview" ref={canvasRef}>
+          <div className="nxb-canvas-scroll">
+            <div
+              className="nxb-canvas-frame"
+              style={{
+                maxWidth: activeViewport.width,
+                // `zoom` scales layout AND paint, so the box must be pre-divided by
+                // the scale to render at the pane's true height. A percentage cannot
+                // be used here: it resolves against the scroll container, which then
+                // grows and overflows. The available height is measured instead.
+                ...(canvasHeight ? { height: canvasHeight / (zoom / 100) } : {}),
+                zoom: zoom / 100,
+              }}
+            >
+              <div className="nxb-canvas-chrome">
+                <span className="nxb-dot-window" />
+                <span className="nxb-dot-window" />
+                <span className="nxb-dot-window" />
+                <span className="nxb-canvas-url">{pageLabel(activePage, props.sandboxUrl)}</span>
+                <button
+                  type="button"
+                  className="nxb-icon-btn nxb-icon-btn-sm"
+                  aria-label="Reload preview"
+                  title="Reload preview"
+                  onClick={() => setPreviewKey((k) => k + 1)}
+                >
+                  <Icon name="reload" size={15} />
+                </button>
+              </div>
+              <iframe
+                key={`${previewKey}-${activePage.slug}-${viewport}`}
+                className="nxb-canvas-frame-inner"
+                title="Storefront preview"
+                src={previewUrl}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+              />
+            </div>
+          </div>
+
+          {previewMode ? (
+            <button
+              type="button"
+              className="nxb-preview-exit"
+              onClick={() => setPreviewMode(false)}
+            >
+              <Icon name="close" size={15} /> Exit preview
+            </button>
+          ) : (
+            <p className="nxb-canvas-hint">
+              {activeViewport.label} · {zoom}% ·{' '}
               <button
                 type="button"
-                className="nx-store-icon-btn"
-                aria-label="Reload preview"
-                title="Reload preview"
+                className="nxb-link-btn"
                 onClick={() => setPreviewKey((k) => k + 1)}
               >
-                ↻
-              </button>
-              <a
-                className="nx-store-icon-btn"
-                href={previewUrl}
-                target="_blank"
-                rel="noreferrer"
-                title="Open the sandbox in a new tab"
-                aria-label="Open the sandbox in a new tab"
+                reload
+              </button>{' '}
+              ·{' '}
+              <button
+                type="button"
+                className="nxb-link-btn"
+                onClick={() => window.open(previewUrl, '_blank', 'noopener,noreferrer')}
               >
-                ↗
-              </a>
-            </div>
-            <iframe
-              key={`${previewKey}-${activePage.slug}-${viewport}`}
-              className="nx-canvas-frame-inner"
-              title="Storefront sandbox preview"
-              src={previewUrl}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
-            />
-          </div>
-          <p className="nx-canvas-hint">
-            Sandbox · {activeViewport.label} ·{' '}
-            <a href={props.publicUrl} target="_blank" rel="noreferrer">
-              open live site
-            </a>
-            {publishedAt ? '' : ' · not published yet'}
-          </p>
+                open in a new tab
+              </button>
+              {publishedAt ? '' : ' · not published yet'}
+            </p>
+          )}
         </section>
 
-        <aside className="nx-builder-right" aria-label="Inspector">
+        <aside className="nxb-pane nxb-pane-right" aria-label="Inspector">
           {settingsOpen ? (
             <SiteSettings
               site={site}
-              setSite={setSite}
+              setSite={(mutate) => history.set((current) => mutate(current), { coalesceKey: 'settings' })}
               themes={props.themes}
               pages={ordered}
               domains={domains}
@@ -455,15 +635,44 @@ export function StorefrontBuilder(props: BuilderProps) {
               site={site}
               pages={ordered}
               selection={selection}
-              setSite={setSite}
+              setSite={(mutate) => history.set((current) => mutate(current), { coalesceKey: 'inspect' })}
               onUpload={upload}
               onSelectionChange={setSelection}
             />
           )}
         </aside>
       </div>
+
+      <p className="nxb-footnote">
+        {publishedChanges.length
+          ? summariseChanges(publishedChanges, 90)
+          : publishedAt
+            ? `Live site up to date · published ${new Date(publishedAt).toLocaleString()}`
+            : 'Not published yet · your changes are saved as a draft'}
+        {dirty ? ' · unsaved' : props.saving ? ' · saving…' : ' · saved'}
+      </p>
     </div>
   )
+}
+
+function pageLabel(page: Page, sandboxUrl: string): string {
+  const host = sandboxUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')
+  return page.isHome ? host : `${host}/${page.slug}`
+}
+
+function readZoom(): Zoom {
+  // Server render has no storage; the saved zoom is applied after hydration.
+  if (typeof window === 'undefined') return 100
+  try {
+    const raw = window.localStorage.getItem(ZOOM_STORAGE_KEY)
+    const value = Number(raw)
+    if (ZOOM_STEPS.includes(value as (typeof ZOOM_STEPS)[number])) {
+      return value as Zoom
+    }
+  } catch {
+    /* ignore */
+  }
+  return 100
 }
 
 /**
