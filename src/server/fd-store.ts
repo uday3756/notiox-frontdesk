@@ -8,6 +8,7 @@ import type {
   OwnerOfferingSection,
   OwnerOfferingSession,
   OwnerSmtpConfig,
+  OwnerStorefrontLink,
   OwnerTask,
   OwnerTaskAssignment,
   OwnerTopic,
@@ -29,6 +30,8 @@ export type WorkspaceBlob = {
   offeringSections?: OwnerOfferingSection[]
   offeringSessions?: OwnerOfferingSession[]
   googleCalendar?: GoogleCalendarConnection | null
+  /** Notio Teams site binding: which ownerSlug this doctor publishes to. */
+  storefront?: OwnerStorefrontLink | null
   bio?: string
 }
 
@@ -46,6 +49,7 @@ function emptyBlob(): Blob {
     offeringSections: [],
     offeringSessions: [],
     googleCalendar: null,
+    storefront: null,
     bio: '',
   }
 }
@@ -155,6 +159,7 @@ export async function loadWorkspace(
       offeringSections: notesBlob.offeringSections || [],
       offeringSessions: notesBlob.offeringSessions || [],
       googleCalendar: notesBlob.googleCalendar ?? null,
+      storefront: notesBlob.storefront ?? null,
     },
   }
 }

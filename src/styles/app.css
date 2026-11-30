@@ -688,3 +688,238 @@ code {
   resize: vertical;
   min-height: 5rem;
 }
+
+/* ---- Storefront builder (Notio Teams sandbox inside Front Desk) ---- */
+
+.nx-store-status {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem 1.25rem;
+  background: var(--nx-panel);
+  border: 1px solid var(--nx-line);
+  border-radius: var(--radius);
+  padding: 0.85rem 1rem;
+  box-shadow: var(--shadow-panel);
+  font-size: 0.88rem;
+}
+
+.nx-store-status > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.nx-store-status a {
+  color: var(--nx-accent-deep);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nx-store-status .nx-label {
+  margin-bottom: 0;
+}
+
+.nx-store-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(300px, 26rem) minmax(0, 1fr);
+  align-items: start;
+  margin-top: 1rem;
+}
+
+@media (max-width: 1000px) {
+  .nx-store-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.nx-store-tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin: -0.35rem 0 0.9rem;
+  border-bottom: 1px solid var(--nx-line);
+}
+
+.nx-store-tab {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  padding: 0.55rem 0.5rem;
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--nx-muted);
+  cursor: pointer;
+}
+
+.nx-store-tab:hover {
+  color: var(--nx-ink);
+}
+
+.nx-store-tab-active {
+  color: var(--nx-accent-deep);
+  border-bottom-color: var(--nx-accent);
+}
+
+.nx-store-preview {
+  border: 1px solid var(--nx-line);
+  border-radius: var(--radius);
+  background: var(--nx-panel);
+  overflow: hidden;
+  box-shadow: var(--shadow-panel);
+}
+
+.nx-store-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.75rem;
+  background: #f7f8fa;
+  border-bottom: 1px solid var(--nx-line);
+}
+
+.nx-store-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--nx-line-strong);
+}
+
+.nx-store-preview-url {
+  margin-left: 0.4rem;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 0.72rem;
+  color: var(--nx-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nx-store-refresh {
+  margin-left: auto;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.75rem;
+}
+
+.nx-store-frame {
+  display: block;
+  width: 100%;
+  height: 74vh;
+  min-height: 480px;
+  border: 0;
+  background: #fff;
+}
+
+.nx-store-two,
+.nx-store-three {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.nx-store-two {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.nx-store-three {
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+}
+
+.nx-store-hint {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  color: var(--nx-subtle);
+}
+
+.nx-store-check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--nx-slate);
+  align-self: end;
+  padding-bottom: 0.35rem;
+}
+
+.nx-store-offering {
+  display: grid;
+  gap: 0.7rem;
+  border: 1px solid var(--nx-line);
+  border-radius: 0.5rem;
+  padding: 0.85rem;
+  background: #fcfcfd;
+}
+
+.nx-store-offering-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.nx-store-offering-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+
+.nx-store-themes {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.nx-store-theme {
+  text-align: left;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 0.5rem;
+  background: #fff;
+  padding: 0.65rem 0.75rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.nx-store-theme:hover {
+  background: #f9fafb;
+}
+
+.nx-store-theme-active {
+  border-color: var(--nx-accent);
+  background: var(--nx-accent-soft);
+}
+
+.nx-store-theme-name {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.nx-store-theme .nx-store-hint {
+  margin-top: 0.15rem;
+}
+
+.nx-store-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.65rem;
+}
+
+.nx-store-color-row {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.nx-store-swatch {
+  width: 2.4rem;
+  height: 2.4rem;
+  padding: 0;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 0.4rem;
+  background: #fff;
+  cursor: pointer;
+  flex: 0 0 auto;
+}

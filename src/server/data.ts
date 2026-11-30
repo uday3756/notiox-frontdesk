@@ -378,6 +378,7 @@ export const updateSettings = createServerFn({ method: 'POST' })
           offeringSections: blob.offeringSections,
           offeringSessions: blob.offeringSessions,
           googleCalendar: blob.googleCalendar,
+          storefront: blob.storefront,
         },
       })
     }

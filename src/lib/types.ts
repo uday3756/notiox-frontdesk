@@ -106,6 +106,12 @@ export interface OwnerSmtpConfig {
   from: string
 }
 
+/** Where this owner's storefront lives on Notio Teams (`/sandbox/:slug`, `/s/:slug`). */
+export interface OwnerStorefrontLink {
+  ownerSlug: string
+  lastPublishedAt: string | null
+}
+
 export interface OwnerSmtpPublic {
   host: string
   port: number
