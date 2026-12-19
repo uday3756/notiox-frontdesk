@@ -583,6 +583,11 @@ code {
   color: #4338ca;
 }
 
+.nx-asg-composer-head .nx-asg-kicker {
+  justify-self: start;
+  background: #eef2ff;
+}
+
 .nx-asg-switch {
   display: inline-flex;
   padding: 0.25rem;
