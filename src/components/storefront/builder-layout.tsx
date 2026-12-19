@@ -30,11 +30,21 @@ export interface PageUrls {
 
 type Viewport = 'desktop' | 'tablet' | 'mobile'
 
-const VIEWPORTS: { id: Viewport; label: string; width: string }[] = [
-  { id: 'desktop', label: 'Desktop', width: '100%' },
-  { id: 'tablet', label: 'Tablet', width: '820px' },
-  { id: 'mobile', label: 'Mobile', width: '390px' },
+/**
+ * The sandbox renders at the device's real width and is scaled down to fit the
+ * canvas, so breakpoints (e.g. the offerings grid's desktop columns) match what a
+ * visitor on that device sees.
+ */
+const VIEWPORTS: { id: Viewport; label: string; px: number }[] = [
+  { id: 'desktop', label: 'Desktop', px: 1280 },
+  { id: 'tablet', label: 'Tablet', px: 820 },
+  { id: 'mobile', label: 'Mobile', px: 390 },
 ]
+
+/** Asks Notio Teams for the site alone, without its own editor panel. */
+function embedUrl(url: string): string {
+  return `${url}${url.includes('?') ? '&' : '?'}embed=1`
+}
 
 export interface BuilderProps {
   site: SiteConfig
@@ -82,6 +92,16 @@ export function StorefrontBuilder(props: BuilderProps) {
     customDomain: props.domains.customDomain || '',
   })
   const lastPagesKey = useRef('')
+  const canvasRef = useRef<HTMLElement>(null)
+  const [canvasWidth, setCanvasWidth] = useState(0)
+
+  useEffect(() => {
+    const el = canvasRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => setCanvasWidth(entry!.contentRect.width))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
 
   // Follow external changes to the page list (add / delete / refetch).
   const pagesKey = ordered.map((p) => p.slug).join('|')
@@ -277,6 +297,8 @@ export function StorefrontBuilder(props: BuilderProps) {
   const previewUrl =
     pageUrls.find((p) => p.slug === activePage.slug)?.sandboxUrl ?? props.sandboxUrl
   const activeViewport = VIEWPORTS.find((v) => v.id === viewport)!
+  const frameWidth = canvasWidth ? Math.min(canvasWidth, activeViewport.px) : activeViewport.px
+  const scale = frameWidth / activeViewport.px
   const sectionCount = useMemo(
     () => ordered.reduce((total, page) => total + page.sections.length, 0),
     [ordered],
@@ -377,8 +399,11 @@ export function StorefrontBuilder(props: BuilderProps) {
           />
         </aside>
 
-        <section className="nx-builder-canvas" aria-label="Sandbox preview">
-          <div className="nx-canvas-frame" style={{ maxWidth: activeViewport.width }}>
+        <section className="nx-builder-canvas" aria-label="Sandbox preview" ref={canvasRef}>
+          <div
+            className="nx-canvas-frame"
+            style={{ maxWidth: canvasWidth ? `${frameWidth}px` : '100%' }}
+          >
             <div className="nx-canvas-chrome">
               <span className="nx-store-dot" />
               <span className="nx-store-dot" />
@@ -408,18 +433,27 @@ export function StorefrontBuilder(props: BuilderProps) {
                 ↗
               </a>
             </div>
-            <iframe
-              key={`${previewKey}-${activePage.slug}-${viewport}`}
-              className="nx-canvas-frame-inner"
-              title="Storefront sandbox preview"
-              src={previewUrl}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
-            />
+            <div className="nx-canvas-viewport">
+              <iframe
+                key={`${previewKey}-${activePage.slug}-${viewport}`}
+                className="nx-canvas-frame-inner"
+                title="Storefront sandbox preview"
+                src={embedUrl(previewUrl)}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+                style={{
+                  width: `${activeViewport.px}px`,
+                  height: `${100 / scale}%`,
+                  transform: scale < 1 ? `scale(${scale})` : undefined,
+                }}
+                data-viewport={viewport}
+              />
+            </div>
           </div>
           <p className="nx-canvas-hint">
-            Sandbox · {activeViewport.label} ·{' '}
+            Sandbox · {activeViewport.label} ({activeViewport.px}px
+            {scale < 1 ? `, shown at ${Math.round(scale * 100)}%` : ''}) ·{' '}
             <a href={props.publicUrl} target="_blank" rel="noreferrer">
               open live site
             </a>

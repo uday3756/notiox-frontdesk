@@ -110,7 +110,11 @@ export interface OfferingsSection extends SectionCommon {
   subheading?: string
   selection: { mode: 'all' | 'selected'; ids: string[] }
   layout?: 'grid' | 'list'
+  /** Desktop column count. */
   columns?: 1 | 2 | 3
+  /** Tablet and mobile are fixed at one column by the renderer. */
+  tabletColumns?: 1
+  mobileColumns?: 1
   showPrice?: boolean
   emptyNote?: string
 }
@@ -210,6 +214,23 @@ export interface SiteOffering {
   badge?: string
   featured: boolean
   action: 'book' | 'inquire'
+  /** First image is the card image; the rest fill the detail-page gallery. */
+  images?: { url: string; alt: string }[]
+  code?: string
+  place?: string
+  /** YYYY-MM-DD */
+  startsOn?: string
+  endsOn?: string
+  term?: 'monthly' | 'fixed'
+  plans?: SiteOfferingPlan[]
+}
+
+export interface SiteOfferingPlan {
+  id: string
+  name: string
+  amount: number
+  currency: string
+  note?: string
 }
 
 export interface SiteFooter {
@@ -293,7 +314,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
 
 export const SECTION_HINTS: Record<SectionType, string> = {
   hero: 'Full-width image or video with a headline and buttons.',
-  offerings: 'Show every offering, or hand-pick which ones appear.',
+  offerings: 'A grid of offering cards (every offering, or hand-picked). Each card opens its detail page.',
   category: 'Group offerings by category.',
   timeline: 'Numbered steps or a dated agenda.',
   cta: 'A band or card with a headline and one or two buttons.',
@@ -644,6 +665,8 @@ function offeringsSection(raw: Record<string, unknown>, id: string): OfferingsSe
     ...(text(raw.subheading) ? { subheading: text(raw.subheading) } : {}),
     layout: oneOf(raw.layout, ['grid', 'list'] as const, 'grid'),
     columns: columns1to3(raw.columns ?? 3),
+    tabletColumns: 1,
+    mobileColumns: 1,
     showPrice: raw.showPrice !== false,
     ...(text(raw.emptyNote) ? { emptyNote: text(raw.emptyNote) } : {}),
   } as OfferingsSection
@@ -896,6 +919,13 @@ function normalizeOffering(value: unknown, index: number): SiteOffering {
   const badge = text(raw.badge)
   const category = text(raw.category)
   const duration = positiveInt(raw.durationMinutes)
+  const images = offeringImages(raw.images)
+  const plans = offeringPlans(raw.plans)
+  const code = text(raw.code)
+  const place = text(raw.place)
+  const startsOn = isoDate(raw.startsOn)
+  const endsOn = isoDate(raw.endsOn)
+  const term = optionalOneOf(raw.term, ['monthly', 'fixed'] as const)
   return {
     id: required(raw.id, `offering-${index + 1}`).slice(0, 120),
     kind,
@@ -918,7 +948,50 @@ function normalizeOffering(value: unknown, index: number): SiteOffering {
     ...(badge ? { badge } : {}),
     featured: raw.featured === true,
     action: oneOf(raw.action, ['book', 'inquire'] as const, 'book'),
+    ...(images.length ? { images } : {}),
+    ...(code ? { code } : {}),
+    ...(place ? { place } : {}),
+    ...(startsOn ? { startsOn } : {}),
+    ...(endsOn ? { endsOn } : {}),
+    ...(term ? { term } : {}),
+    ...(plans.length ? { plans } : {}),
   }
+}
+
+function isoDate(value: unknown): string | undefined {
+  const raw = text(value)
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : undefined
+}
+
+function offeringImages(value: unknown): { url: string; alt: string }[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((item) => {
+      const row = asRecord(item)
+      const url = text(row.url)
+      return url ? { url, alt: text(row.alt) } : null
+    })
+    .filter((item): item is { url: string; alt: string } => item !== null)
+    .slice(0, 12)
+}
+
+function offeringPlans(value: unknown): SiteOfferingPlan[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .map((item): SiteOfferingPlan | null => {
+      const row = asRecord(item)
+      const id = text(row.id)
+      const name = text(row.name)
+      const amount = typeof row.amount === 'number' ? row.amount : Number(text(row.amount))
+      const currency = text(row.currency).toUpperCase()
+      if (!id || !name || !Number.isFinite(amount) || amount < 0 || !/^[A-Z]{3}$/.test(currency)) {
+        return null
+      }
+      const note = text(row.note)
+      return { id, name, amount, currency, ...(note ? { note } : {}) }
+    })
+    .filter((item): item is SiteOfferingPlan => item !== null)
+    .slice(0, 24)
 }
 
 function normalizeFooter(value: unknown): SiteFooter | undefined {
@@ -996,6 +1069,8 @@ export function defaultSection(type: SectionType, id = newId(type)): Section {
         selection: { mode: 'all', ids: [] },
         layout: 'grid',
         columns: 3,
+        tabletColumns: 1,
+        mobileColumns: 1,
         showPrice: true,
       }
     case 'category':
@@ -1092,6 +1167,8 @@ export function defaultSiteConfig(input: {
       selection: { mode: 'all', ids: [] },
       layout: 'grid',
       columns: 3,
+      tabletColumns: 1,
+      mobileColumns: 1,
       showPrice: true,
     },
   ]
@@ -1221,19 +1298,84 @@ function summaryFor(
 }
 
 /**
+ * Fields from the offerings-creation plan (image, 1:1, onsite/online, place, and
+ * plans linked through `offeringPlanLinks`). They are read only when present, so
+ * this works both before and after those fields land in `OwnerOffering`.
+ */
+export type FrontdeskOfferingSource = OwnerOffering & {
+  image_url?: string | null
+  is_one_to_one?: boolean
+  mode?: 'onsite' | 'online'
+  place?: string | null
+}
+
+export interface FrontdeskPlanCatalog {
+  plans?: Array<{ id: string; name: string; price?: { amount?: number; currency?: string } }>
+  offeringPlanLinks?: Array<{ offering_id: string; plan_id: string }>
+}
+
+function plansFor(offeringId: string, catalog: FrontdeskPlanCatalog): SiteOfferingPlan[] {
+  const byId = new Map((catalog.plans || []).map((plan) => [plan.id, plan]))
+  const seen = new Set<string>()
+  const plans: SiteOfferingPlan[] = []
+  for (const link of catalog.offeringPlanLinks || []) {
+    if (link.offering_id !== offeringId || seen.has(link.plan_id)) continue
+    const plan = byId.get(link.plan_id)
+    const amount = plan?.price?.amount
+    const currency = (plan?.price?.currency || '').toUpperCase()
+    // A plan without a real price is skipped rather than shown as free.
+    if (!plan || typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) continue
+    if (!/^[A-Z]{3}$/.test(currency)) continue
+    seen.add(link.plan_id)
+    plans.push({ id: plan.id, name: plan.name.trim() || 'Plan', amount, currency })
+  }
+  return plans
+}
+
+/** Where the offering happens, as the public site shows it. The online URL stays private. */
+function placeFor(offering: FrontdeskOfferingSource): string | undefined {
+  if (offering.mode === 'online') return 'Online'
+  return offering.place?.trim() || undefined
+}
+
+/**
  * Front Desk offerings are the source of truth for *which* offerings exist and
  * their titles/descriptions. Everything commerce-ish (kind, price, badge,
  * featured, action, category) is owned by the storefront draft and survives a
  * re-sync by id, so builder edits are never reverted by opening the module.
  */
+/**
+ * Image, place and plans follow Front Desk. Code, dates and term have no Front
+ * Desk field yet, so a value already in the storefront draft is kept.
+ */
+function detailFields(
+  offering: FrontdeskOfferingSource,
+  prior: SiteOffering | undefined,
+  catalog: FrontdeskPlanCatalog,
+): Partial<SiteOffering> {
+  const image = offering.image_url?.trim()
+  const place = placeFor(offering)
+  const plans = plansFor(offering.id, catalog)
+  return {
+    ...(image ? { images: [{ url: image, alt: offering.title.trim() }] } : {}),
+    ...(place ? { place } : {}),
+    ...(plans.length ? { plans } : {}),
+    ...(prior?.code ? { code: prior.code } : {}),
+    ...(prior?.startsOn ? { startsOn: prior.startsOn } : {}),
+    ...(prior?.endsOn ? { endsOn: prior.endsOn } : {}),
+    ...(prior?.term ? { term: prior.term } : {}),
+  }
+}
+
 export function mergeFrontdeskOfferings(
   site: SiteConfig,
-  offerings: OwnerOffering[],
+  offerings: FrontdeskOfferingSource[],
   businessName: string,
+  catalog: FrontdeskPlanCatalog = {},
 ): SiteConfig {
   const existing = new Map(site.offerings.map((item) => [item.id, item]))
   const merged: SiteOffering[] = offerings.map((offering) => {
-    const derived = siteKindForOffering(offering.kind)
+    const derived = offering.is_one_to_one ? '1v1' : siteKindForOffering(offering.kind)
     const prior = existing.get(offering.id)
     const kind = prior?.kind ?? derived
     const { summary, detail } = summaryFor(offering, businessName)
@@ -1255,6 +1397,7 @@ export function mergeFrontdeskOfferings(
       ...(prior?.badge ? { badge: prior.badge } : {}),
       featured: prior?.featured === true,
       action: prior?.action ?? 'book',
+      ...detailFields(offering, prior, catalog),
     }
   })
 

@@ -1834,13 +1834,22 @@ code {
   white-space: nowrap;
 }
 
-.nx-canvas-frame-inner {
-  display: block;
-  width: 100%;
+.nx-canvas-viewport {
+  position: relative;
   height: min(72vh, 760px);
   min-height: 420px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.nx-canvas-frame-inner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
   border: 0;
   background: #fff;
+  transform-origin: 0 0;
 }
 
 .nx-canvas-hint {
