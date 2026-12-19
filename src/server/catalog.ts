@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { env, hasSupabase } from '~/lib/env'
+import { isHttpUrl } from '~/lib/offering-format'
 import { offeringShareUrl } from '~/lib/offerings'
 import type {
   OwnerOffering,
@@ -42,15 +43,6 @@ function catalogFrom(blob: {
     sessions: blob.offeringSessions || [],
     plans: blob.plans || [],
     planLinks: blob.offeringPlanLinks || [],
-  }
-}
-
-function isHttpUrl(value: string) {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'http:' || url.protocol === 'https:'
-  } catch {
-    return false
   }
 }
 
