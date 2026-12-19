@@ -30,6 +30,7 @@ type Tab = 'assign' | 'progress'
 type TasksData = Awaited<ReturnType<typeof listTasks>>
 type OfferingRef = TasksData['offerings'][number]
 type People = ReturnType<typeof audienceLabels>
+type StatusFilter = 'all' | AssignmentStatus | 'overdue'
 
 const STATUS_LABELS: Record<AssignmentStatus, string> = {
   pending: 'Pending',
@@ -38,8 +39,109 @@ const STATUS_LABELS: Record<AssignmentStatus, string> = {
   skipped: 'Skipped',
 }
 
+const PRIORITY_LABELS: Record<TaskPriority, string> = { low: 'Low', medium: 'Medium', high: 'High' }
+
+const AVATAR_TONES = ['teal', 'blue', 'violet', 'amber', 'rose', 'emerald'] as const
+
 function clientLabel(c: OwnerClient | undefined, fallbackId: string) {
   return c?.full_name || c?.email || fallbackId.slice(0, 8)
+}
+
+function toneFor(id: string) {
+  let h = 0
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0
+  return AVATAR_TONES[h % AVATAR_TONES.length]!
+}
+
+function initials(name: string) {
+  const words = name.replace(/\(.*?\)|@.*/g, '').trim().split(/\s+/).filter(Boolean)
+  return ((words[0]?.[0] || '?') + (words[1]?.[0] || '')).toUpperCase()
+}
+
+function daysUntil(iso: string) {
+  const due = new Date(iso)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  due.setHours(0, 0, 0, 0)
+  return Math.round((due.getTime() - today.getTime()) / 86_400_000)
+}
+
+function Avatar(props: { id: string; name: string; ring?: string; size?: 'sm' | 'md' }) {
+  return (
+    <span
+      className={`nx-asg-avatar nx-asg-tone-${toneFor(props.id)}${props.size === 'sm' ? ' nx-asg-avatar-sm' : ''}${props.ring ? ` nx-asg-ring-${props.ring}` : ''}`}
+      title={props.name}
+      aria-hidden
+    >
+      {initials(props.name)}
+    </span>
+  )
+}
+
+function ProgressRing(props: { done: number; total: number; size?: number }) {
+  const size = props.size ?? 44
+  const r = (size - 6) / 2
+  const c = 2 * Math.PI * r
+  const pct = props.total ? props.done / props.total : 0
+  return (
+    <span className="nx-asg-ring" style={{ width: size, height: size }} aria-label={`${props.done} of ${props.total} done`}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
+        <circle cx={size / 2} cy={size / 2} r={r} className="nx-asg-ring-track" />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          className={`nx-asg-ring-fill${pct >= 1 ? ' nx-asg-ring-full' : ''}`}
+          strokeDasharray={`${c * pct} ${c}`}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+        />
+      </svg>
+      <span className="nx-asg-ring-label">
+        {props.done}/{props.total}
+      </span>
+    </span>
+  )
+}
+
+function DueChip(props: { dueAt: string | null; done?: boolean }) {
+  if (!props.dueAt) return <span className="nx-asg-due">No due date</span>
+  const d = daysUntil(props.dueAt)
+  const label = new Date(props.dueAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+  if (props.done) return <span className="nx-asg-due">Due {label}</span>
+  if (d < 0) return <span className="nx-asg-due nx-asg-due-late">Overdue · {label}</span>
+  if (d === 0) return <span className="nx-asg-due nx-asg-due-soon">Due today</span>
+  if (d === 1) return <span className="nx-asg-due nx-asg-due-soon">Due tomorrow</span>
+  return <span className="nx-asg-due">Due {label}</span>
+}
+
+function PriorityDot(props: { priority: TaskPriority }) {
+  return (
+    <span className={`nx-asg-prio nx-asg-prio-${props.priority}`}>
+      <i aria-hidden />
+      {PRIORITY_LABELS[props.priority]}
+    </span>
+  )
+}
+
+function SignalChip(props: { signal: WorkSignal }) {
+  return <span className={`nx-asg-signal nx-asg-signal-${props.signal}`}>{signalLabel(props.signal)}</span>
+}
+
+function Icon(props: { name: 'offering' | 'subject' | 'general' | 'search' | 'check' | 'plus' | 'calendar' }) {
+  const paths: Record<typeof props.name, string> = {
+    offering: 'M4 7l8-4 8 4-8 4-8-4zm0 5l8 4 8-4M4 17l8 4 8-4',
+    subject: 'M5 4h10l4 4v12H5zM15 4v4h4M8 12h8M8 16h5',
+    general: 'M12 3v18M3 12h18',
+    search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16l-4.3-4.3',
+    check: 'M5 12.5l4.5 4.5L19 7.5',
+    plus: 'M12 5v14M5 12h14',
+    calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
+  }
+  return (
+    <svg className="nx-asg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={paths[props.name]} />
+    </svg>
+  )
 }
 
 function TasksPage() {
@@ -54,14 +156,14 @@ function TasksPage() {
   const [lastTaskId, setLastTaskId] = useState<string | null>(null)
 
   const [filterClient, setFilterClient] = useState('')
-  const [filterStatus, setFilterStatus] = useState<'all' | AssignmentStatus>('all')
+  const [filterStatus, setFilterStatus] = useState<StatusFilter>('all')
   const [filterFor, setFilterFor] = useState('')
   const [filterSignal, setFilterSignal] = useState<'all' | WorkSignal>('all')
   const [filterQuery, setFilterQuery] = useState('')
 
   const lastData = useRef<TasksData | null>(null)
   if (state.status === 'ready') lastData.current = state.data
-  // Keep the wizard mounted (and its success screen visible) while a save reloads the list.
+  // Keep the composer mounted (and its success screen visible) while a save reloads the list.
   const data = state.status === 'ready' ? state.data : lastData.current
 
   const people = audienceLabels(data?.audience)
@@ -101,7 +203,8 @@ function TasksPage() {
     const q = filterQuery.trim().toLowerCase()
     return data.progress.rows.filter((row) => {
       if (filterClient && row.clientId !== filterClient) return false
-      if (filterStatus !== 'all' && row.status !== filterStatus) return false
+      if (filterStatus === 'overdue' && !row.overdue) return false
+      if (filterStatus !== 'all' && filterStatus !== 'overdue' && row.status !== filterStatus) return false
       if (filterFor) {
         const [kind, id] = filterFor.split(':')
         if (kind === 'o' && topicOffering.get(row.topicId || '')?.id !== id) return false
@@ -131,51 +234,75 @@ function TasksPage() {
   }
 
   const { tasks, assignments, clients, topics, offerings, storage, progress } = data
-  const offeringTopics = topics.filter((t) => topicOffering.has(t.id))
   const plainTopics = topics.filter((t) => !topicOffering.has(t.id))
-  const offeringsWithWork = offerings.filter((o) => offeringTopics.some((t) => t.offering_id === o.id))
+  const offeringsWithWork = offerings.filter((o) => topics.some((t) => t.offering_id === o.id))
+  const openTasks = progress.totals.openTasks
+
+  function showProgress(status: StatusFilter) {
+    setFilterQuery('')
+    setFilterClient('')
+    setFilterFor('')
+    setFilterSignal('all')
+    setFilterStatus(status)
+    setTab('progress')
+  }
+
+  const tiles: { key: string; label: string; value: string; hint: string; tone: string; status: StatusFilter }[] = [
+    { key: 'assigned', label: 'Assigned', value: String(progress.totals.assigned), hint: `${openTasks} open tasks`, tone: 'blue', status: 'all' },
+    { key: 'completed', label: 'Completed', value: String(progress.totals.completed), hint: 'Marked done', tone: 'teal', status: 'completed' },
+    { key: 'overdue', label: 'Overdue', value: String(progress.totals.overdue), hint: 'Past due, still open', tone: 'rose', status: 'overdue' },
+    {
+      key: 'rate',
+      label: 'Avg completion',
+      value: `${Math.round(progress.totals.avgCompletionRate * 100)}%`,
+      hint: `Across ${progress.people.length} ${progress.people.length === 1 ? people.singular : people.plural}`,
+      tone: 'violet',
+      status: 'all',
+    },
+  ]
 
   return (
     <AppShell peopleLabel={people.titlePlural}>
-      <header className="nx-page-header nx-animate-in">
+      <header className="nx-asg-hero nx-animate-in">
         <div>
-          <h1 className="font-display">Assignments</h1>
+          <span className="nx-asg-kicker">Front Desk · Assignments</span>
+          <h1 className="font-display">Give work, then watch it get done</h1>
           <p>
-            Give your {people.plural} work for an offering or subject, set a due date, then track who
-            finished it.
-            {storage === 'notes'
-              ? ' (Waiting on fd_* migration — saved on your doctor profile until SQL is applied.)'
-              : ''}
+            Send tasks to your {people.plural} for an offering or subject, set a due date, and see who
+            finished.
+            {storage === 'notes' ? ' (Waiting on fd_* migration — saved on your doctor profile until SQL is applied.)' : ''}
           </p>
+        </div>
+        <div className="nx-asg-switch" role="tablist" aria-label="Assignments view">
+          <button type="button" role="tab" aria-selected={tab === 'assign'} onClick={() => setTab('assign')}>
+            Assign
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'progress'} onClick={() => setTab('progress')}>
+            Progress <span className="nx-asg-switch-count">{progress.totals.assigned}</span>
+          </button>
         </div>
       </header>
 
-      <div className="nx-filters nx-animate-in" style={{ marginBottom: '1rem' }} role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'assign'}
-          className={tab === 'assign' ? 'nx-chip nx-chip-active' : 'nx-chip'}
-          onClick={() => setTab('assign')}
-        >
-          Assign
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'progress'}
-          className={tab === 'progress' ? 'nx-chip nx-chip-active' : 'nx-chip'}
-          onClick={() => setTab('progress')}
-        >
-          Progress · {progress.totals.assigned}
-        </button>
+      <div className="nx-asg-tiles nx-animate-in">
+        {tiles.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            className={`nx-panel nx-stat nx-insight nx-insight-${t.tone} nx-tile nx-asg-tile`}
+            onClick={() => showProgress(t.status)}
+          >
+            <span>{t.label}</span>
+            <strong>{t.value}</strong>
+            <em>{t.hint}</em>
+          </button>
+        ))}
       </div>
 
       {msg && <div className="nx-callout" style={{ marginBottom: '1rem' }}>{msg}</div>}
 
       {tab === 'assign' ? (
-        <div className="nx-split">
-          <AssignWizard
+        <div className="nx-asg-layout">
+          <AssignComposer
             offerings={offerings}
             topics={topics}
             clients={clients}
@@ -185,15 +312,11 @@ function TasksPage() {
               await state.reload()
             }}
             onViewProgress={(taskTitle) => {
+              showProgress('all')
               setFilterQuery(taskTitle)
-              setFilterClient('')
-              setFilterStatus('all')
-              setFilterFor('')
-              setFilterSignal('all')
-              setTab('progress')
             }}
           />
-          <AssignedWork
+          <AssignedBoard
             tasks={tasks}
             assignments={assignments}
             clients={clients}
@@ -204,239 +327,201 @@ function TasksPage() {
         </div>
       ) : (
         <div className="nx-animate-in" style={{ display: 'grid', gap: '1rem' }}>
-          <div className="nx-grid-stats">
-            <div className="nx-panel nx-stat">
-              <span>Assigned</span>
-              <strong>{progress.totals.assigned}</strong>
-            </div>
-            <div className="nx-panel nx-stat">
-              <span>Completed</span>
-              <strong>{progress.totals.completed}</strong>
-            </div>
-            <div className="nx-panel nx-stat">
-              <span>Overdue</span>
-              <strong>{progress.totals.overdue}</strong>
-            </div>
-            <div className="nx-panel nx-stat">
-              <span>Avg completion</span>
-              <strong>{Math.round(progress.totals.avgCompletionRate * 100)}%</strong>
-            </div>
-          </div>
-
-          <div className="nx-filters nx-filters-inline">
-            <input
-              className="nx-input nx-search"
-              type="search"
-              placeholder="Search task or name"
-              value={filterQuery}
-              onChange={(e) => setFilterQuery(e.target.value)}
-            />
-            <select
-              className="nx-select"
-              value={filterClient}
-              onChange={(e) => setFilterClient(e.target.value)}
-              aria-label={`Filter by ${people.singular}`}
-            >
-              <option value="">All {people.plural}</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {clientLabel(c, c.id)}
-                </option>
+          <section className="nx-panel nx-asg-toolbar" aria-label="Filters">
+            <label className="nx-asg-search">
+              <Icon name="search" />
+              <input
+                type="search"
+                placeholder="Search task or name"
+                aria-label="Search task or name"
+                value={filterQuery}
+                onChange={(e) => setFilterQuery(e.target.value)}
+              />
+            </label>
+            <div className="nx-asg-seg" role="group" aria-label="Filter by status">
+              {(['all', 'pending', 'in_progress', 'completed', 'overdue'] as const).map((s) => (
+                <button key={s} type="button" aria-pressed={filterStatus === s} onClick={() => setFilterStatus(s)}>
+                  {s === 'all' ? 'All' : s === 'overdue' ? 'Overdue' : STATUS_LABELS[s]}
+                </button>
               ))}
-            </select>
-            <select
-              className="nx-select"
-              aria-label="Filter by status"
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as typeof filterStatus)}
-            >
-              <option value="all">All statuses</option>
-              {(Object.keys(STATUS_LABELS) as AssignmentStatus[]).map((s) => (
-                <option key={s} value={s}>
-                  {STATUS_LABELS[s]}
-                </option>
-              ))}
-            </select>
-            <select
-              className="nx-select"
-              aria-label="Filter by offering or subject"
-              value={filterFor}
-              onChange={(e) => setFilterFor(e.target.value)}
-            >
-              <option value="">All offerings & subjects</option>
-              {offeringsWithWork.length > 0 && (
-                <optgroup label="Offerings">
-                  {offeringsWithWork.map((o) => (
-                    <option key={o.id} value={`o:${o.id}`}>
-                      {o.title}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {plainTopics.length > 0 && (
-                <optgroup label="Subjects">
-                  {plainTopics.map((t) => (
-                    <option key={t.id} value={`t:${t.id}`}>
-                      {t.title}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              <option value="none:">General (no subject)</option>
-            </select>
-            <select
-              className="nx-select"
-              aria-label="Filter by signal"
-              value={filterSignal}
-              onChange={(e) => setFilterSignal(e.target.value as typeof filterSignal)}
-            >
-              <option value="all">All signals</option>
-              <option value="on_track">On track</option>
-              <option value="needs_attention">Needs attention</option>
-              <option value="at_risk">At risk</option>
-            </select>
-          </div>
+            </div>
+            <div className="nx-asg-selects">
+              <select
+                className="nx-asg-select"
+                value={filterClient}
+                onChange={(e) => setFilterClient(e.target.value)}
+                aria-label={`Filter by ${people.singular}`}
+              >
+                <option value="">All {people.plural}</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {clientLabel(c, c.id)}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="nx-asg-select"
+                aria-label="Filter by offering or subject"
+                value={filterFor}
+                onChange={(e) => setFilterFor(e.target.value)}
+              >
+                <option value="">All offerings & subjects</option>
+                {offeringsWithWork.length > 0 && (
+                  <optgroup label="Offerings">
+                    {offeringsWithWork.map((o) => (
+                      <option key={o.id} value={`o:${o.id}`}>
+                        {o.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {plainTopics.length > 0 && (
+                  <optgroup label="Subjects">
+                    {plainTopics.map((t) => (
+                      <option key={t.id} value={`t:${t.id}`}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <option value="none:">General (no subject)</option>
+              </select>
+              <select
+                className="nx-asg-select"
+                aria-label="Filter by signal"
+                value={filterSignal}
+                onChange={(e) => setFilterSignal(e.target.value as typeof filterSignal)}
+              >
+                <option value="all">All signals</option>
+                <option value="on_track">On track</option>
+                <option value="needs_attention">Needs attention</option>
+                <option value="at_risk">At risk</option>
+              </select>
+            </div>
+          </section>
 
-          <div className="nx-panel">
-            <h2 className="nx-panel-title">Assignment progress</h2>
+          <section className="nx-panel nx-asg-progress" aria-label="Assignment progress">
+            <div className="nx-asg-section-head">
+              <h2 className="nx-panel-title" style={{ margin: 0 }}>
+                Assignment progress
+              </h2>
+              <span className="nx-asg-muted">
+                {filteredRows.length} of {progress.rows.length}
+              </span>
+            </div>
             {progress.rows.length === 0 ? (
-              <p className="nx-panel-muted" style={{ marginBottom: 0 }}>
-                No assignments yet. Use the Assign tab to give a {people.singular} some work.
-              </p>
+              <p className="nx-asg-empty">No assignments yet. Use Assign to give a {people.singular} some work.</p>
             ) : filteredRows.length === 0 ? (
-              <p className="nx-panel-muted" style={{ marginBottom: 0 }}>
-                No rows match these filters.
-              </p>
+              <p className="nx-asg-empty">No assignments match these filters.</p>
             ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table className="nx-table">
-                  <thead>
-                    <tr>
-                      <th>{people.titleSingular}</th>
-                      <th>Task</th>
-                      <th>For</th>
-                      <th>Status</th>
-                      <th>Due</th>
-                      <th>Signal</th>
-                      <th>Owner note</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredRows.map((row) => {
-                      const offering = row.topicId ? topicOffering.get(row.topicId) : undefined
-                      return (
-                        <tr key={row.assignmentId}>
-                          <td style={{ fontWeight: 600 }}>{row.clientName}</td>
-                          <td>
-                            {row.taskTitle}
-                            {row.overdue ? (
-                              <span className="nx-badge nx-badge-inactive" style={{ marginLeft: 6 }}>
-                                overdue
-                              </span>
-                            ) : null}
-                          </td>
-                          <td>{offering ? offering.title : row.topicTitle || 'General'}</td>
-                          <td>
-                            <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
-                              <select
-                                className="nx-select"
-                                style={{ minWidth: 120 }}
-                                aria-label={`Status for ${row.clientName}`}
-                                value={row.status}
-                                disabled={busy}
-                                onChange={(e) =>
-                                  patchAssignment({
-                                    assignmentId: row.assignmentId,
-                                    status: e.target.value as AssignmentStatus,
-                                  })
-                                }
-                              >
-                                {(Object.keys(STATUS_LABELS) as AssignmentStatus[]).map((s) => (
-                                  <option key={s} value={s}>
-                                    {STATUS_LABELS[s]}
-                                  </option>
-                                ))}
-                              </select>
-                              {row.status !== 'completed' && (
-                                <button
-                                  type="button"
-                                  className="nx-btn nx-btn-ghost"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    patchAssignment({ assignmentId: row.assignmentId, status: 'completed' })
-                                  }
-                                >
-                                  Mark done
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                          <td>{row.dueAt ? new Date(row.dueAt).toLocaleDateString() : '—'}</td>
-                          <td>{signalLabel(row.effectiveSignal)}</td>
-                          <td>
-                            <select
-                              className="nx-select"
-                              style={{ minWidth: 140 }}
-                              aria-label={`Owner note for ${row.clientName}`}
-                              value={row.ownerSignal || ''}
-                              disabled={busy}
-                              onChange={(e) => {
-                                const v = e.target.value
-                                if (!v) {
-                                  patchAssignment({ assignmentId: row.assignmentId, clearOwnerSignal: true })
-                                } else {
-                                  patchAssignment({ assignmentId: row.assignmentId, ownerSignal: v as WorkSignal })
-                                }
-                              }}
-                            >
-                              <option value="">Auto</option>
-                              <option value="on_track">On track</option>
-                              <option value="needs_attention">Needs attention</option>
-                              <option value="at_risk">At risk</option>
-                            </select>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+              <ul className="nx-asg-rows">
+                {filteredRows.map((row) => {
+                  const offering = row.topicId ? topicOffering.get(row.topicId) : undefined
+                  const forLabel = offering ? offering.title : row.topicTitle || 'General'
+                  return (
+                    <li key={row.assignmentId} className="nx-asg-row" data-testid="progress-row">
+                      <div className="nx-asg-row-who">
+                        <Avatar id={row.clientId} name={row.clientName} />
+                        <div>
+                          <strong>{row.clientName}</strong>
+                          <span className="nx-asg-muted">{row.clientEmail}</span>
+                        </div>
+                      </div>
+                      <div className="nx-asg-row-task">
+                        <strong>{row.taskTitle}</strong>
+                        <span className={`nx-asg-for${offering ? ' nx-asg-for-offering' : ''}`}>{forLabel}</span>
+                      </div>
+                      <div className="nx-asg-row-meta">
+                        <DueChip dueAt={row.dueAt} done={row.status === 'completed' || row.status === 'skipped'} />
+                        <SignalChip signal={row.effectiveSignal} />
+                      </div>
+                      <div className="nx-asg-row-actions">
+                        <select
+                          className={`nx-asg-status nx-asg-status-${row.status}`}
+                          aria-label={`Status for ${row.clientName}`}
+                          value={row.status}
+                          disabled={busy}
+                          onChange={(e) =>
+                            patchAssignment({ assignmentId: row.assignmentId, status: e.target.value as AssignmentStatus })
+                          }
+                        >
+                          {(Object.keys(STATUS_LABELS) as AssignmentStatus[]).map((s) => (
+                            <option key={s} value={s}>
+                              {STATUS_LABELS[s]}
+                            </option>
+                          ))}
+                        </select>
+                        {row.status !== 'completed' ? (
+                          <button
+                            type="button"
+                            className="nx-asg-done-btn"
+                            disabled={busy}
+                            onClick={() => patchAssignment({ assignmentId: row.assignmentId, status: 'completed' })}
+                          >
+                            <Icon name="check" /> Mark done
+                          </button>
+                        ) : (
+                          <span className="nx-asg-done-mark">
+                            <Icon name="check" /> Done
+                          </span>
+                        )}
+                        <select
+                          className="nx-asg-select nx-asg-note"
+                          aria-label={`Owner note for ${row.clientName}`}
+                          title="Owner note"
+                          value={row.ownerSignal || ''}
+                          disabled={busy}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            if (!v) patchAssignment({ assignmentId: row.assignmentId, clearOwnerSignal: true })
+                            else patchAssignment({ assignmentId: row.assignmentId, ownerSignal: v as WorkSignal })
+                          }}
+                        >
+                          <option value="">Note: auto</option>
+                          <option value="on_track">Note: on track</option>
+                          <option value="needs_attention">Note: needs attention</option>
+                          <option value="at_risk">Note: at risk</option>
+                        </select>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="nx-panel" aria-label={`By ${people.singular}`}>
+            <div className="nx-asg-section-head">
+              <h2 className="nx-panel-title" style={{ margin: 0 }}>
+                By {people.singular}
+              </h2>
+              <span className="nx-asg-muted">Tap a card to filter</span>
+            </div>
+            {progress.people.length === 0 ? (
+              <p className="nx-asg-empty">Productivity appears here once work is assigned.</p>
+            ) : (
+              <div className="nx-asg-people">
+                {progress.people.map((p) => (
+                  <button
+                    key={p.clientId}
+                    type="button"
+                    className={`nx-asg-person-card${filterClient === p.clientId ? ' nx-asg-person-card-on' : ''}`}
+                    onClick={() => setFilterClient((cur) => (cur === p.clientId ? '' : p.clientId))}
+                  >
+                    <Avatar id={p.clientId} name={p.clientName} />
+                    <div className="nx-asg-person-card-body">
+                      <strong>{p.clientName}</strong>
+                      <span className="nx-asg-muted">
+                        {p.completed}/{p.assigned} done{p.overdue ? ` · ${p.overdue} overdue` : ''}
+                      </span>
+                      <SignalChip signal={p.computedSignal} />
+                    </div>
+                    <ProgressRing done={p.completed} total={p.assigned} size={46} />
+                  </button>
+                ))}
               </div>
             )}
-          </div>
-
-          <div className="nx-panel">
-            <h2 className="nx-panel-title">By {people.singular}</h2>
-            {progress.people.length === 0 ? (
-              <p className="nx-panel-muted" style={{ marginBottom: 0 }}>
-                Productivity appears here once work is assigned.
-              </p>
-            ) : (
-              <table className="nx-table">
-                <thead>
-                  <tr>
-                    <th>{people.titleSingular}</th>
-                    <th>Assigned</th>
-                    <th>Done</th>
-                    <th>Overdue</th>
-                    <th>Rate</th>
-                    <th>Working</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {progress.people.map((p) => (
-                    <tr key={p.clientId}>
-                      <td style={{ fontWeight: 600 }}>{p.clientName}</td>
-                      <td>{p.assigned}</td>
-                      <td>{p.completed}</td>
-                      <td>{p.overdue}</td>
-                      <td>{Math.round(p.completionRate * 100)}%</td>
-                      <td>{signalLabel(p.computedSignal)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          </section>
         </div>
       )}
     </AppShell>
@@ -466,11 +551,17 @@ type AssignedSummary = {
   taskId: string
   title: string
   forLabel: string
-  due: string
-  names: string[]
+  dueAt: string | null
+  recipients: { id: string; name: string }[]
 }
 
-function AssignWizard(props: {
+const TARGETS: { value: Target; label: string; sub: string; icon: 'offering' | 'subject' | 'general' }[] = [
+  { value: 'offering', label: 'Offering', sub: 'Pre-work or homework for a program', icon: 'offering' },
+  { value: 'subject', label: 'Subject', sub: 'Your own grouping, like a week or theme', icon: 'subject' },
+  { value: 'general', label: 'General', sub: 'A one-off, not filed anywhere', icon: 'general' },
+]
+
+function AssignComposer(props: {
   offerings: OfferingRef[]
   topics: OwnerTopic[]
   clients: OwnerClient[]
@@ -486,6 +577,7 @@ function AssignWizard(props: {
   const [offeringId, setOfferingId] = useState('')
   const [topicId, setTopicId] = useState('')
   const [newTopic, setNewTopic] = useState('')
+  const [newTopicDraft, setNewTopicDraft] = useState('')
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<TaskPriority>('medium')
@@ -495,32 +587,30 @@ function AssignWizard(props: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<AssignedSummary | null>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
+  const rootRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
-    if (done) bodyRef.current?.parentElement?.scrollIntoView({ block: 'nearest' })
-    bodyRef.current?.parentElement
-      ?.querySelector<HTMLElement>('[data-autofocus]')
-      ?.focus({ preventScroll: Boolean(done) })
+    if (done) rootRef.current?.scrollIntoView({ block: 'nearest' })
+    rootRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: Boolean(done) })
   }, [step, done])
 
   const assignable = clients.filter((c) => c.status !== 'inactive')
   const offering = offerings.find((o) => o.id === offeringId)
   const topic = subjectTopics.find((t) => t.id === topicId)
+  const pendingTopic = newTopic.trim() || (!topicId ? newTopicDraft.trim() : '')
   const forLabel =
     target === 'offering'
-      ? offering?.title || '—'
+      ? offering?.title || 'Choose an offering'
       : target === 'subject'
-        ? newTopic.trim()
-          ? `${newTopic.trim()} (new subject)`
-          : topic?.title || '—'
-        : 'General (no subject)'
+        ? pendingTopic || topic?.title || 'Choose a subject'
+        : 'General'
+  const forKind = target === 'offering' ? 'Offering' : target === 'subject' ? (pendingTopic ? 'New subject' : 'Subject') : 'No subject'
 
   const stepError: Partial<Record<AssignStep, string | null>> = {
     For:
       target === 'offering' && !offeringId
         ? 'Choose the offering this work is for.'
-        : target === 'subject' && !topicId && !newTopic.trim()
+        : target === 'subject' && !topicId && !pendingTopic
           ? 'Pick a subject or name a new one.'
           : null,
     Task: title.trim() ? null : 'Give the task a title.',
@@ -552,9 +642,25 @@ function AssignWizard(props: {
     setSelected([])
     setSearch('')
     setNewTopic('')
+    setNewTopicDraft('')
     setDue(addDays(7))
     setError(null)
     setDone(null)
+  }
+
+  function addSubject() {
+    const name = newTopicDraft.trim()
+    if (!name) return
+    const existing = subjectTopics.find((t) => t.title.toLowerCase() === name.toLowerCase())
+    if (existing) {
+      setTopicId(existing.id)
+      setNewTopic('')
+    } else {
+      setNewTopic(name)
+      setTopicId('')
+    }
+    setNewTopicDraft('')
+    setError(null)
   }
 
   async function assign() {
@@ -568,6 +674,7 @@ function AssignWizard(props: {
     setError(null)
     try {
       const accessToken = (await getAccessToken()) || undefined
+      const newSubject = target === 'subject' ? pendingTopic : ''
       const result = await createTask({
         data: {
           accessToken,
@@ -576,18 +683,17 @@ function AssignWizard(props: {
           priority,
           dueAt: dueDateToIso(due),
           offeringId: target === 'offering' ? offeringId : undefined,
-          topicId: target === 'subject' && !newTopic.trim() ? topicId : undefined,
-          newTopicTitle: target === 'subject' && newTopic.trim() ? newTopic.trim() : undefined,
+          topicId: target === 'subject' && !newSubject && topicId ? topicId : undefined,
+          newTopicTitle: newSubject || undefined,
           clientIds: selected,
         },
       })
-      const names = selected.map((id) => clientLabel(clients.find((c) => c.id === id), id))
       setDone({
         taskId: result.task.id,
         title: result.task.title,
-        forLabel: target === 'subject' ? forLabel.replace(' (new subject)', '') : forLabel,
-        due: formatDueDate(result.task.due_at),
-        names,
+        forLabel: target === 'general' ? 'General' : forLabel,
+        dueAt: result.task.due_at,
+        recipients: selected.map((id) => ({ id, name: clientLabel(clients.find((c) => c.id === id), id) })),
       })
       await props.onAssigned(result.task.id)
     } catch (err) {
@@ -600,32 +706,45 @@ function AssignWizard(props: {
   function onSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (busy) return
+    if (step === 'For' && target === 'subject' && newTopicDraft.trim() && !topicId) {
+      addSubject()
+    }
     if (step === 'Review') void assign()
     else goTo(ASSIGN_STEPS[stepIndex + 1]!)
   }
 
   if (done) {
     return (
-      <section className="nx-panel nx-wizard nx-animate-in" aria-label="Assignment created">
-        <div ref={bodyRef} className="nx-wizard-body" style={{ minHeight: 0 }}>
-          <div>
-            <p className="nx-wizard-count">Assigned</p>
-            <h3 className="nx-wizard-question">“{done.title}” is in their app inbox</h3>
-            <p className="nx-panel-muted" style={{ margin: 0 }}>
-              Sent to {done.names.length} {done.names.length === 1 ? people.singular : people.plural}. Track
-              completion on the Progress tab.
-            </p>
-          </div>
-          <dl className="nx-wizard-review" style={{ gridTemplateColumns: 'auto 1fr' }}>
-            <dt className="nx-label" style={{ margin: 0 }}>For</dt>
-            <dd style={{ margin: 0 }}>{done.forLabel}</dd>
-            <dt className="nx-label" style={{ margin: 0 }}>Due</dt>
-            <dd style={{ margin: 0 }}>{done.due}</dd>
-            <dt className="nx-label" style={{ margin: 0 }}>{people.titlePlural}</dt>
-            <dd style={{ margin: 0 }}>{done.names.join(', ')}</dd>
-          </dl>
+      <section ref={rootRef} className="nx-panel nx-asg-composer nx-asg-success nx-animate-in" aria-label="Assignment created">
+        <div className="nx-asg-success-badge" aria-hidden>
+          <Icon name="check" />
         </div>
-        <div className="nx-wizard-nav">
+        <span className="nx-asg-kicker">Assigned</span>
+        <h3 className="nx-asg-success-title">“{done.title}” is in their app inbox</h3>
+        <p className="nx-asg-muted" style={{ margin: 0 }}>
+          Sent to {done.recipients.length} {done.recipients.length === 1 ? people.singular : people.plural}. Track it on the
+          Progress tab.
+        </p>
+        <div className="nx-asg-success-facts">
+          <div>
+            <span>For</span>
+            <strong>{done.forLabel}</strong>
+          </div>
+          <div>
+            <span>Due</span>
+            <strong>{formatDueDate(done.dueAt)}</strong>
+          </div>
+          <div>
+            <span>{people.titlePlural}</span>
+            <span className="nx-asg-stack">
+              {done.recipients.slice(0, 5).map((r) => (
+                <Avatar key={r.id} id={r.id} name={r.name} size="sm" />
+              ))}
+              <strong style={{ marginLeft: '0.4rem' }}>{done.recipients.map((r) => r.name).join(', ')}</strong>
+            </span>
+          </div>
+        </div>
+        <div className="nx-asg-nav">
           <button type="button" className="nx-btn nx-btn-ghost" onClick={() => props.onViewProgress(done.title)}>
             See progress
           </button>
@@ -638,219 +757,225 @@ function AssignWizard(props: {
   }
 
   const q = search.trim().toLowerCase()
-  const visibleClients = clients.filter(
-    (c) => !q || `${c.full_name || ''} ${c.email}`.toLowerCase().includes(q),
-  )
+  const visibleClients = clients.filter((c) => !q || `${c.full_name || ''} ${c.email}`.toLowerCase().includes(q))
   const prompts: Record<AssignStep, { question: string; hint: string }> = {
-    For: {
-      question: 'What is this assignment for?',
-      hint: 'File it under an offering so it shows up with that program, or under a subject of your own.',
-    },
-    Task: {
-      question: 'What should they do?',
-      hint: `This is what your ${people.plural} see in their app.`,
-    },
-    Recipients: {
-      question: `Who gets it?`,
-      hint: `Pick the ${people.plural} to assign it to. Each one gets their own copy to complete.`,
-    },
-    'Due date': {
-      question: 'When is it due?',
-      hint: 'Work left open past the due date is flagged as overdue on the Progress tab.',
-    },
-    Review: {
-      question: 'Review and assign',
-      hint: 'Check the details, then assign.',
-    },
+    For: { question: 'What is this for?', hint: 'Filing it under an offering keeps the work next to that program.' },
+    Task: { question: 'What should they do?', hint: `This is what your ${people.plural} see in their app.` },
+    Recipients: { question: 'Who gets it?', hint: 'Each person gets their own copy to complete.' },
+    'Due date': { question: 'When is it due?', hint: 'Open work past this date shows as overdue.' },
+    Review: { question: 'Ready to send', hint: `This is how it will look to your ${people.plural}.` },
   }
   const prompt = prompts[step]
+  const selectedClients = selected.map((id) => ({ id, name: clientLabel(clients.find((c) => c.id === id), id) }))
 
   return (
-    <form className="nx-panel nx-wizard nx-animate-in" aria-label="New assignment" onSubmit={onSubmit} noValidate>
-      <div className="nx-wizard-head">
-        <h2 className="nx-panel-title" style={{ margin: 0 }}>
-          New assignment
-        </h2>
-      </div>
-      <ol className="nx-wizard-steps" aria-label="Steps">
-        {ASSIGN_STEPS.map((s, i) => {
-          const st = s === step ? 'current' : i <= furthest ? 'done' : 'todo'
-          return (
-            <li key={s}>
-              <button
-                type="button"
-                className={`nx-wizard-step nx-wizard-step-${st}`}
-                aria-current={s === step ? 'step' : undefined}
-                disabled={i > furthest || busy}
-                onClick={() => goTo(s)}
-              >
-                <span className="nx-wizard-dot">{st === 'done' ? '✓' : i + 1}</span>
-                <span className="nx-wizard-step-label">{s}</span>
-              </button>
-            </li>
-          )
-        })}
-      </ol>
-      <div className="nx-wizard-bar" aria-hidden>
-        <span style={{ width: `${((stepIndex + 1) / ASSIGN_STEPS.length) * 100}%` }} />
+    <form
+      ref={rootRef as React.RefObject<HTMLFormElement>}
+      className="nx-panel nx-asg-composer nx-animate-in"
+      aria-label="New assignment"
+      onSubmit={onSubmit}
+      noValidate
+    >
+      <div className="nx-asg-composer-head">
+        <span className="nx-asg-kicker">New assignment</span>
+        <ol className="nx-asg-steps" aria-label="Steps">
+          {ASSIGN_STEPS.map((s, i) => {
+            const st = s === step ? 'current' : i <= furthest ? 'done' : 'todo'
+            return (
+              <li key={s} className={`nx-asg-step nx-asg-step-${st}`}>
+                <button
+                  type="button"
+                  aria-current={s === step ? 'step' : undefined}
+                  disabled={i > furthest || busy}
+                  onClick={() => goTo(s)}
+                >
+                  <span className="nx-asg-step-dot">{st === 'done' ? <Icon name="check" /> : i + 1}</span>
+                  <span className="nx-asg-step-label">{s}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ol>
       </div>
 
-      <div className="nx-wizard-body" ref={bodyRef}>
+      <div className="nx-asg-composer-body">
         <div>
-          <p className="nx-wizard-count">
-            Step {stepIndex + 1} of {ASSIGN_STEPS.length}
-          </p>
-          <h3 className="nx-wizard-question">{prompt.question}</h3>
-          <p className="nx-panel-muted" style={{ margin: 0 }}>
+          <h3 className="nx-asg-question">{prompt.question}</h3>
+          <p className="nx-asg-muted" style={{ margin: 0 }}>
             {prompt.hint}
           </p>
         </div>
 
         {step === 'For' && (
           <>
-            <div style={{ display: 'grid', gap: '0.4rem' }}>
-              {(
-                [
-                  ['offering', 'An offering', 'e.g. pre-work for a program or class'],
-                  ['subject', 'A subject', 'Your own grouping, e.g. “Week 3: sleep & focus”'],
-                  ['general', 'General', 'Not filed under anything'],
-                ] as const
-              ).map(([value, label, sub]) => (
+            <div className="nx-asg-targets" role="radiogroup" aria-label="Assignment type">
+              {TARGETS.map((t) => (
                 <button
-                  key={value}
+                  key={t.value}
                   type="button"
-                  className="nx-wizard-choice"
-                  aria-pressed={target === value}
-                  data-autofocus={target === value ? true : undefined}
-                  onClick={() => setTarget(value)}
+                  role="radio"
+                  aria-checked={target === t.value}
+                  className={`nx-asg-target nx-asg-target-${t.value}`}
+                  data-autofocus={target === t.value ? true : undefined}
+                  onClick={() => setTarget(t.value)}
                 >
-                  <strong>{label}</strong>
-                  <small>{sub}</small>
+                  <span className="nx-asg-target-icon">
+                    <Icon name={t.icon} />
+                  </span>
+                  <strong>{t.label}</strong>
+                  <small>{t.sub}</small>
                 </button>
               ))}
             </div>
+
             {target === 'offering' &&
               (offerings.length === 0 ? (
-                <p className="nx-panel-muted" style={{ margin: 0 }}>
-                  No offerings yet. Create one on the Offerings page, or use a subject.
-                </p>
+                <p className="nx-asg-empty">No offerings yet. Create one on the Offerings page, or use a subject.</p>
               ) : (
-                <div>
-                  <label className="nx-label" htmlFor="asgOffering">
-                    Offering
-                  </label>
-                  <select
-                    id="asgOffering"
-                    className="nx-select"
-                    value={offeringId}
-                    onChange={(e) => setOfferingId(e.target.value)}
-                  >
-                    <option value="">Choose an offering…</option>
-                    {offerings.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.title}
-                      </option>
-                    ))}
-                  </select>
+                <div className="nx-asg-offerings" role="radiogroup" aria-label="Offering">
+                  {offerings.map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={offeringId === o.id}
+                      className="nx-asg-offering"
+                      onClick={() => setOfferingId(o.id)}
+                    >
+                      {o.image_url ? (
+                        <img src={o.image_url} alt="" />
+                      ) : (
+                        <span className={`nx-asg-offering-ph nx-asg-tone-${toneFor(o.id)}`}>{initials(o.title)}</span>
+                      )}
+                      <span className="nx-asg-offering-text">
+                        <strong>{o.title}</strong>
+                        <small>{o.kind}</small>
+                      </span>
+                      {offeringId === o.id && (
+                        <span className="nx-asg-check" aria-hidden>
+                          <Icon name="check" />
+                        </span>
+                      )}
+                    </button>
+                  ))}
                 </div>
               ))}
+
             {target === 'subject' && (
-              <>
-                {subjectTopics.length > 0 && (
-                  <div>
-                    <label className="nx-label" htmlFor="asgTopic">
-                      Existing subject
-                    </label>
-                    <select
-                      id="asgTopic"
-                      className="nx-select"
-                      value={topicId}
-                      disabled={Boolean(newTopic.trim())}
-                      onChange={(e) => setTopicId(e.target.value)}
+              <div className="nx-asg-subjects">
+                <div className="nx-asg-chips" role="radiogroup" aria-label="Subject">
+                  {newTopic && (
+                    <span className="nx-asg-chip nx-asg-chip-on nx-asg-chip-new" role="radio" aria-checked>
+                      <Icon name="plus" /> {newTopic}
+                      <em>new</em>
+                      <button type="button" aria-label={`Remove new subject ${newTopic}`} onClick={() => setNewTopic('')}>
+                        ×
+                      </button>
+                    </span>
+                  )}
+                  {subjectTopics.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={!newTopic && topicId === t.id}
+                      className={`nx-asg-chip${!newTopic && topicId === t.id ? ' nx-asg-chip-on' : ''}`}
+                      onClick={() => {
+                        setTopicId(t.id)
+                        setNewTopic('')
+                      }}
                     >
-                      <option value="">Choose a subject…</option>
-                      {subjectTopics.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <div>
-                  <label className="nx-label" htmlFor="asgNewTopic">
-                    {subjectTopics.length ? 'Or create a new subject' : 'New subject'}
-                  </label>
-                  <input
-                    id="asgNewTopic"
-                    className="nx-input"
-                    placeholder="e.g. Week 3: sleep & focus"
-                    value={newTopic}
-                    onChange={(e) => setNewTopic(e.target.value)}
-                  />
+                      {t.title}
+                    </button>
+                  ))}
+                  {subjectTopics.length === 0 && !newTopic && (
+                    <span className="nx-asg-muted">No subjects yet. Create your first one below.</span>
+                  )}
                 </div>
-              </>
+                <div className="nx-asg-newsubject">
+                  <label htmlFor="asgNewTopic" className="nx-asg-label">
+                    Create a subject
+                  </label>
+                  <div className="nx-asg-inline">
+                    <input
+                      id="asgNewTopic"
+                      className="nx-input"
+                      placeholder="e.g. Week 3: sleep & focus"
+                      value={newTopicDraft}
+                      onChange={(e) => setNewTopicDraft(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="nx-btn nx-btn-ghost"
+                      disabled={!newTopicDraft.trim()}
+                      onClick={addSubject}
+                    >
+                      <Icon name="plus" /> Add
+                    </button>
+                  </div>
+                  <span className="nx-asg-muted" style={{ fontSize: '0.8rem' }}>
+                    Saved when you assign.
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {target === 'general' && (
+              <p className="nx-asg-empty">General assignments are not filed under an offering or subject.</p>
             )}
           </>
         )}
 
         {step === 'Task' && (
-          <>
+          <div className="nx-asg-fields">
+            <input
+              id="asgTitle"
+              className="nx-asg-title-input"
+              data-autofocus
+              aria-label="Task title"
+              placeholder="Task title, e.g. Fill in the weekly focus log"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+            <textarea
+              id="asgDesc"
+              className="nx-textarea nx-asg-textarea"
+              aria-label="Instructions"
+              placeholder="Instructions (optional). What to do and how to mark it done."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
             <div>
-              <label className="nx-label" htmlFor="asgTitle">
-                Task title
-              </label>
-              <input
-                id="asgTitle"
-                className="nx-input"
-                data-autofocus
-                placeholder="e.g. Fill in the weekly focus log"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className="nx-label" htmlFor="asgDesc">
-                Instructions
-              </label>
-              <textarea
-                id="asgDesc"
-                className="nx-textarea"
-                placeholder="Optional. What to do and how to mark it done."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-            <div>
-              <span className="nx-label">Priority</span>
-              <div className="nx-filters" style={{ marginBottom: 0 }}>
+              <span className="nx-asg-label">Priority</span>
+              <div className="nx-asg-seg nx-asg-seg-prio" role="radiogroup" aria-label="Priority">
                 {PRIORITIES.map((p) => (
                   <button
                     key={p}
                     type="button"
+                    role="radio"
+                    aria-checked={priority === p}
                     aria-pressed={priority === p}
-                    className={`nx-chip${priority === p ? ' nx-chip-active' : ''}`}
+                    className={`nx-asg-prio-${p}`}
                     onClick={() => setPriority(p)}
                   >
-                    {p[0]!.toUpperCase() + p.slice(1)}
+                    <i aria-hidden />
+                    {PRIORITY_LABELS[p]}
                   </button>
                 ))}
               </div>
             </div>
-          </>
+          </div>
         )}
 
-        {step === 'Recipients' && (
-          <>
-            {clients.length === 0 ? (
-              <p className="nx-panel-muted" style={{ margin: 0 }}>
-                No linked {people.plural} yet. Share a referral code so they can join.
-              </p>
-            ) : (
-              <>
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        {step === 'Recipients' &&
+          (clients.length === 0 ? (
+            <p className="nx-asg-empty">No linked {people.plural} yet. Share a referral code so they can join.</p>
+          ) : (
+            <>
+              <div className="nx-asg-picker-bar">
+                <label className="nx-asg-search">
+                  <Icon name="search" />
                   <input
-                    className="nx-input nx-search"
                     type="search"
                     data-autofocus
                     aria-label={`Search ${people.plural}`}
@@ -858,65 +983,71 @@ function AssignWizard(props: {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    className="nx-btn nx-btn-ghost"
-                    onClick={() =>
-                      setSelected((prev) => [
-                        ...new Set([...prev, ...visibleClients.filter((c) => c.status !== 'inactive').map((c) => c.id)]),
-                      ])
-                    }
-                  >
-                    Select all{q ? ' shown' : ''}
+                </label>
+                <button
+                  type="button"
+                  className="nx-asg-link"
+                  onClick={() =>
+                    setSelected((prev) => [
+                      ...new Set([...prev, ...visibleClients.filter((c) => c.status !== 'inactive').map((c) => c.id)]),
+                    ])
+                  }
+                >
+                  Select all{q ? ' shown' : ''}
+                </button>
+                {selected.length > 0 && (
+                  <button type="button" className="nx-asg-link" onClick={() => setSelected([])}>
+                    Clear
                   </button>
-                  {selected.length > 0 && (
-                    <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setSelected([])}>
-                      Clear
-                    </button>
-                  )}
-                </div>
-                <p className="nx-panel-muted" style={{ margin: 0 }}>
+                )}
+              </div>
+              <div className="nx-asg-selected-line">
+                <span className="nx-asg-stack">
+                  {selectedClients.slice(0, 6).map((c) => (
+                    <Avatar key={c.id} id={c.id} name={c.name} size="sm" />
+                  ))}
+                </span>
+                <span className="nx-asg-muted">
                   {selected.length} of {assignable.length} selected
-                </p>
-                <div className="nx-wizard-people">
-                  {visibleClients.map((c) => {
-                    const off = c.status === 'inactive'
-                    const on = selected.includes(c.id)
-                    return (
-                      <label
-                        key={c.id}
-                        className={`nx-wizard-person${on ? ' nx-wizard-person-on' : ''}${off ? ' nx-wizard-person-off' : ''}`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={on}
-                          disabled={off}
-                          onChange={() =>
-                            setSelected((prev) => (on ? prev.filter((x) => x !== c.id) : [...prev, c.id]))
-                          }
-                        />
-                        <span style={{ flex: 1, minWidth: 0 }}>
-                          {c.full_name || c.email}
-                          {c.full_name && (
-                            <span className="nx-panel-muted" style={{ marginLeft: 6, fontSize: '0.8rem' }}>
-                              {c.email}
-                            </span>
-                          )}
-                        </span>
-                        {c.status === 'invited' && <span className="nx-badge">invite pending</span>}
-                        {off && <span className="nx-badge nx-badge-inactive">access revoked</span>}
-                      </label>
-                    )
-                  })}
-                </div>
-              </>
-            )}
-          </>
-        )}
+                </span>
+              </div>
+              <div className="nx-asg-people-pick">
+                {visibleClients.map((c) => {
+                  const off = c.status === 'inactive'
+                  const on = selected.includes(c.id)
+                  const name = c.full_name || c.email
+                  return (
+                    <label
+                      key={c.id}
+                      className={`nx-asg-pick${on ? ' nx-asg-pick-on' : ''}${off ? ' nx-asg-pick-off' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        className="nx-asg-sr"
+                        checked={on}
+                        disabled={off}
+                        onChange={() => setSelected((prev) => (on ? prev.filter((x) => x !== c.id) : [...prev, c.id]))}
+                      />
+                      <Avatar id={c.id} name={name} />
+                      <span className="nx-asg-pick-text">
+                        <strong>{name}</strong>
+                        <small>
+                          {off ? 'Access revoked' : c.status === 'invited' ? 'Invite pending' : c.full_name ? c.email : 'Linked'}
+                        </small>
+                      </span>
+                      <span className="nx-asg-pick-box" aria-hidden>
+                        {on && <Icon name="check" />}
+                      </span>
+                    </label>
+                  )
+                })}
+              </div>
+            </>
+          ))}
 
         {step === 'Due date' && (
-          <>
-            <div className="nx-filters" style={{ marginBottom: 0 }}>
+          <div className="nx-asg-due-step">
+            <div className="nx-asg-due-presets">
               {DUE_PRESETS.map((p) => {
                 const value = addDays(p.days)
                 return (
@@ -924,64 +1055,95 @@ function AssignWizard(props: {
                     key={p.label}
                     type="button"
                     aria-pressed={due === value}
-                    className={`nx-chip${due === value ? ' nx-chip-active' : ''}`}
+                    className="nx-asg-chip"
                     onClick={() => setDue(value)}
                   >
                     {p.label}
                   </button>
                 )
               })}
-              <button
-                type="button"
-                aria-pressed={!due}
-                className={`nx-chip${!due ? ' nx-chip-active' : ''}`}
-                onClick={() => setDue('')}
-              >
+              <button type="button" aria-pressed={!due} className="nx-asg-chip" onClick={() => setDue('')}>
                 No due date
               </button>
             </div>
-            <div style={{ maxWidth: 220 }}>
-              <label className="nx-label" htmlFor="asgDue">
-                Due date
-              </label>
-              <input
-                id="asgDue"
-                className="nx-input"
-                type="date"
-                data-autofocus
-                min={addDays(0)}
-                value={due}
-                onChange={(e) => setDue(e.target.value)}
-              />
+            <div className="nx-asg-due-card">
+              <div className="nx-asg-cal" aria-hidden>
+                {due ? (
+                  <>
+                    <span>{new Date(dueDateToIso(due)!).toLocaleDateString(undefined, { month: 'short' })}</span>
+                    <strong>{new Date(dueDateToIso(due)!).getDate()}</strong>
+                    <em>{new Date(dueDateToIso(due)!).toLocaleDateString(undefined, { weekday: 'short' })}</em>
+                  </>
+                ) : (
+                  <Icon name="calendar" />
+                )}
+              </div>
+              <div style={{ display: 'grid', gap: '0.3rem' }}>
+                <label className="nx-asg-label" htmlFor="asgDue">
+                  Or pick a date
+                </label>
+                <input
+                  id="asgDue"
+                  className="nx-input"
+                  type="date"
+                  data-autofocus
+                  min={addDays(0)}
+                  value={due}
+                  onChange={(e) => setDue(e.target.value)}
+                />
+                <span className="nx-asg-muted" style={{ fontSize: '0.82rem' }}>
+                  {due ? `Due ${formatDueDate(dueDateToIso(due))}, end of day` : 'Never shows as overdue'}
+                </span>
+              </div>
             </div>
-            <p className="nx-panel-muted" style={{ margin: 0 }}>
-              {due ? `Due ${formatDueDate(dueDateToIso(due))}, end of day.` : 'No due date. It never shows as overdue.'}
-            </p>
-          </>
+          </div>
         )}
 
         {step === 'Review' && (
-          <dl className="nx-wizard-review">
-            <AssignReviewRow label="For" onEdit={() => goTo('For')}>
-              {forLabel}
-            </AssignReviewRow>
-            <AssignReviewRow label="Task" onEdit={() => goTo('Task')}>
-              <strong>{title}</strong> · {priority} priority
-              {description.trim() ? <div className="nx-panel-muted">{description.trim()}</div> : null}
-            </AssignReviewRow>
-            <AssignReviewRow label={people.titlePlural} onEdit={() => goTo('Recipients')}>
-              {selected.map((id) => clientLabel(clients.find((c) => c.id === id), id)).join(', ')}
-            </AssignReviewRow>
-            <AssignReviewRow label="Due" onEdit={() => goTo('Due date')}>
-              {due ? formatDueDate(dueDateToIso(due)) : 'No due date'}
-            </AssignReviewRow>
-          </dl>
+          <div className="nx-asg-ticket" aria-label="Preview">
+            <div className={`nx-asg-ticket-head nx-asg-ticket-${target}`}>
+              <span className="nx-asg-ticket-kind">{forKind}</span>
+              <strong>{forLabel}</strong>
+              <button type="button" className="nx-asg-edit" onClick={() => goTo('For')}>
+                Edit
+              </button>
+            </div>
+            <div className="nx-asg-ticket-body">
+              <div className="nx-asg-ticket-title">
+                <h4>{title}</h4>
+                <button type="button" className="nx-asg-edit" onClick={() => goTo('Task')}>
+                  Edit
+                </button>
+              </div>
+              {description.trim() && <p>{description.trim()}</p>}
+              <div className="nx-asg-ticket-meta">
+                <PriorityDot priority={priority} />
+                <span className="nx-asg-due">
+                  <Icon name="calendar" /> {due ? formatDueDate(dueDateToIso(due)) : 'No due date'}
+                </span>
+                <button type="button" className="nx-asg-edit" onClick={() => goTo('Due date')}>
+                  Edit
+                </button>
+              </div>
+              <div className="nx-asg-ticket-people">
+                <span className="nx-asg-stack">
+                  {selectedClients.slice(0, 6).map((c) => (
+                    <Avatar key={c.id} id={c.id} name={c.name} size="sm" />
+                  ))}
+                </span>
+                <span>{selectedClients.map((c) => c.name).join(', ')}</span>
+                <button type="button" className="nx-asg-edit" onClick={() => goTo('Recipients')}>
+                  Edit
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 
       {error && <div className="nx-callout">{error}</div>}
 
-      <div className="nx-wizard-nav">
+      <div className="nx-asg-nav">
         <button
           type="button"
           className="nx-btn nx-btn-ghost"
@@ -990,6 +1152,9 @@ function AssignWizard(props: {
         >
           ← Back
         </button>
+        <span className="nx-asg-muted nx-asg-nav-count">
+          {stepIndex + 1} / {ASSIGN_STEPS.length}
+        </span>
         <button type="submit" className="nx-btn nx-btn-primary" disabled={busy}>
           {step === 'Review'
             ? busy
@@ -1002,23 +1167,9 @@ function AssignWizard(props: {
   )
 }
 
-function AssignReviewRow(props: { label: string; onEdit: () => void; children: React.ReactNode }) {
-  return (
-    <>
-      <dt className="nx-label" style={{ margin: 0 }}>
-        {props.label}
-      </dt>
-      <dd style={{ margin: 0, overflowWrap: 'anywhere' }}>{props.children}</dd>
-      <dd style={{ margin: 0 }}>
-        <button type="button" className="nx-wizard-edit" onClick={props.onEdit}>
-          Edit
-        </button>
-      </dd>
-    </>
-  )
-}
+type BoardFilter = 'all' | 'open' | 'done'
 
-function AssignedWork(props: {
+function AssignedBoard(props: {
   tasks: OwnerTask[]
   assignments: OwnerTaskAssignment[]
   clients: OwnerClient[]
@@ -1027,89 +1178,136 @@ function AssignedWork(props: {
   highlightTaskId: string | null
 }) {
   const { tasks, assignments, clients, topics, offerings } = props
+  const [filter, setFilter] = useState<BoardFilter>('open')
+  const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const clientById = new Map(clients.map((c) => [c.id, c]))
   const offeringById = new Map(offerings.map((o) => [o.id, o]))
   const topicById = new Map(topics.map((t) => [t.id, t]))
+  const q = query.trim().toLowerCase()
 
-  const groups = new Map<string, { label: string; kind: 'Offering' | 'Subject' | ''; tasks: OwnerTask[] }>()
+  type Group = { key: string; label: string; kind: 'Offering' | 'Subject' | ''; image: string | null; tasks: OwnerTask[] }
+  const groups = new Map<string, Group>()
   for (const task of tasks) {
+    const assigned = assignments.filter((a) => a.task_id === task.id)
+    const allDone = assigned.length > 0 && assigned.every((a) => a.status === 'completed' || a.status === 'skipped')
+    if (filter === 'open' && allDone && task.id !== props.highlightTaskId) continue
+    if (filter === 'done' && !allDone) continue
+    if (q && !task.title.toLowerCase().includes(q)) continue
     const topic = task.topic_id ? topicById.get(task.topic_id) : undefined
     const offering = topic?.offering_id ? offeringById.get(topic.offering_id) : undefined
     const key = offering ? `o:${offering.id}` : topic ? `t:${topic.id}` : 'none'
-    const label = offering ? offering.title : topic ? topic.title : 'General'
-    const kind = offering ? 'Offering' : topic ? 'Subject' : ''
-    const group = groups.get(key) || { label, kind, tasks: [] }
+    const group = groups.get(key) || {
+      key,
+      label: offering ? offering.title : topic ? topic.title : 'General',
+      kind: offering ? 'Offering' : topic ? 'Subject' : '',
+      image: offering?.image_url ?? null,
+      tasks: [],
+    }
     group.tasks.push(task)
     groups.set(key, group)
   }
+  const rank = (k: string) => (k === 'Offering' ? 0 : k === 'Subject' ? 1 : 2)
   const ordered = [...groups.values()].sort((a, b) => {
-    const rank = (k: string) => (k === 'Offering' ? 0 : k === 'Subject' ? 1 : 2)
-    return rank(a.kind) - rank(b.kind) || a.label.localeCompare(b.label)
+    const hl = (g: Group) => (g.tasks.some((t) => t.id === props.highlightTaskId) ? 0 : 1)
+    return hl(a) - hl(b) || rank(a.kind) - rank(b.kind) || a.label.localeCompare(b.label)
   })
 
   return (
-    <section className="nx-panel nx-animate-in-delay" style={{ alignSelf: 'start' }} aria-label="Assigned work">
-      <h2 className="nx-panel-title">Assigned work</h2>
-      {tasks.length === 0 ? (
-        <p className="nx-panel-muted" style={{ marginBottom: 0 }}>
-          Nothing assigned yet. Your assignments appear here, grouped by offering.
-        </p>
-      ) : (
-        <div style={{ display: 'grid', gap: '1.1rem' }}>
-          {ordered.map((group) => (
-            <section key={group.kind + group.label}>
-              <h3 style={{ margin: '0 0 0.45rem', fontSize: '0.95rem', display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                {group.label}
-                {group.kind && <span className="nx-badge">{group.kind}</span>}
-              </h3>
-              <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: '0.5rem' }}>
-                {group.tasks.map((t) => {
-                  const assigned = assignments.filter((a) => a.task_id === t.id)
-                  const doneCount = assigned.filter((a) => a.status === 'completed').length
-                  const overdue = assigned.filter((a) => isAssignmentOverdue(t, a)).length
-                  const names = assigned.map((a) => clientLabel(clientById.get(a.client_id), a.client_id))
-                  const pct = assigned.length ? Math.round((doneCount / assigned.length) * 100) : 0
-                  const highlight = t.id === props.highlightTaskId
-                  return (
-                    <li
-                      key={t.id}
-                      style={{
-                        display: 'grid',
-                        gap: '0.3rem',
-                        padding: '0.55rem 0.7rem',
-                        borderRadius: '0.4rem',
-                        border: `1px solid ${highlight ? 'var(--nx-accent)' : 'var(--nx-line)'}`,
-                        background: highlight ? 'var(--nx-accent-soft)' : undefined,
-                      }}
-                    >
-                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                        <strong>{t.title}</strong>
-                        {highlight && <span className="nx-badge nx-badge-active">just assigned</span>}
-                        <span className="nx-badge">{t.priority}</span>
-                        {overdue > 0 && <span className="nx-badge nx-badge-inactive">{overdue} overdue</span>}
-                      </div>
-                      <div className="nx-panel-muted" style={{ fontSize: '0.84rem' }}>
-                        {t.due_at ? `Due ${formatDueDate(t.due_at)}` : 'No due date'} · {doneCount}/
-                        {assigned.length} done
-                      </div>
-                      {assigned.length > 0 && (
-                        <div className="nx-wizard-bar" aria-label={`${pct}% complete`}>
-                          <span style={{ width: `${pct}%` }} />
-                        </div>
-                      )}
-                      <div style={{ fontSize: '0.84rem', overflowWrap: 'anywhere' }}>
-                        {names.length
-                          ? names.length > 4
-                            ? `${names.slice(0, 4).join(', ')} +${names.length - 4} more`
-                            : names.join(', ')
-                          : 'Not assigned to anyone'}
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
+    <section className="nx-panel nx-asg-board nx-animate-in-delay" aria-label="Assigned work">
+      <div className="nx-asg-section-head">
+        <h2 className="nx-panel-title" style={{ margin: 0 }}>
+          Assigned work
+        </h2>
+        <div className="nx-asg-seg nx-asg-seg-sm" role="group" aria-label="Show">
+          {(['open', 'done', 'all'] as const).map((f) => (
+            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+              {f === 'open' ? 'Open' : f === 'done' ? 'Done' : 'All'}
+            </button>
           ))}
+        </div>
+      </div>
+      <label className="nx-asg-search" style={{ marginBottom: '0.9rem' }}>
+        <Icon name="search" />
+        <input type="search" placeholder="Search tasks" aria-label="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+
+      {tasks.length === 0 ? (
+        <p className="nx-asg-empty">Nothing assigned yet. Your assignments appear here, grouped by offering.</p>
+      ) : ordered.length === 0 ? (
+        <p className="nx-asg-empty">Nothing here for this filter.</p>
+      ) : (
+        <div className="nx-asg-groups">
+          {ordered.map((group) => {
+            const groupAssignments = assignments.filter((a) => group.tasks.some((t) => t.id === a.task_id))
+            const groupDone = groupAssignments.filter((a) => a.status === 'completed').length
+            const open = expanded[group.key]
+            const shown = open ? group.tasks : group.tasks.slice(0, 3)
+            return (
+              <section key={group.key} className="nx-asg-group">
+                <header className="nx-asg-group-head">
+                  {group.image ? (
+                    <img src={group.image} alt="" />
+                  ) : (
+                    <span className={`nx-asg-group-ph nx-asg-tone-${group.kind ? toneFor(group.key) : 'slate'}`}>
+                      <Icon name={group.kind === 'Offering' ? 'offering' : group.kind === 'Subject' ? 'subject' : 'general'} />
+                    </span>
+                  )}
+                  <div className="nx-asg-group-title">
+                    <strong>{group.label}</strong>
+                    <span className="nx-asg-muted">
+                      {group.kind || 'No subject'} · {group.tasks.length} task{group.tasks.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                  <div className="nx-asg-group-bar" aria-label={`${groupDone} of ${groupAssignments.length} done`}>
+                    <span style={{ width: `${groupAssignments.length ? (groupDone / groupAssignments.length) * 100 : 0}%` }} />
+                  </div>
+                </header>
+                <ul className="nx-asg-cards">
+                  {shown.map((t) => {
+                    const assigned = assignments.filter((a) => a.task_id === t.id)
+                    const doneCount = assigned.filter((a) => a.status === 'completed').length
+                    const overdue = assigned.filter((a) => isAssignmentOverdue(t, a)).length
+                    const allDone = assigned.length > 0 && doneCount === assigned.length
+                    const highlight = t.id === props.highlightTaskId
+                    return (
+                      <li key={t.id} className={`nx-asg-card${highlight ? ' nx-asg-card-new' : ''}`}>
+                        <ProgressRing done={doneCount} total={assigned.length} />
+                        <div className="nx-asg-card-main">
+                          <div className="nx-asg-card-top">
+                            <strong>{t.title}</strong>
+                            {highlight && <span className="nx-asg-new-tag">Just assigned</span>}
+                          </div>
+                          <div className="nx-asg-card-meta">
+                            <PriorityDot priority={t.priority} />
+                            <DueChip dueAt={t.due_at} done={allDone} />
+                            {overdue > 0 && <span className="nx-asg-due nx-asg-due-late">{overdue} overdue</span>}
+                          </div>
+                        </div>
+                        <span className="nx-asg-stack nx-asg-card-people">
+                          {assigned.slice(0, 4).map((a) => {
+                            const name = clientLabel(clientById.get(a.client_id), a.client_id)
+                            const ring = a.status === 'completed' ? 'done' : isAssignmentOverdue(t, a) ? 'late' : a.status === 'in_progress' ? 'busy' : 'todo'
+                            return <Avatar key={a.id} id={a.client_id} name={`${name} · ${STATUS_LABELS[a.status]}`} ring={ring} size="sm" />
+                          })}
+                          {assigned.length > 4 && <span className="nx-asg-more">+{assigned.length - 4}</span>}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ul>
+                {group.tasks.length > 3 && (
+                  <button
+                    type="button"
+                    className="nx-asg-link"
+                    onClick={() => setExpanded((e) => ({ ...e, [group.key]: !open }))}
+                  >
+                    {open ? 'Show less' : `Show ${group.tasks.length - 3} more`}
+                  </button>
+                )}
+              </section>
+            )
+          })}
         </div>
       )}
     </section>
