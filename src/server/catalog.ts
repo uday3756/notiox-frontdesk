@@ -17,11 +17,9 @@ import {
   exchangeGoogleCode,
   googleCalendarAuthUrl,
   googleCalendarRedirectInfo,
-  googleCalendarRedirectUri,
   listGoogleEvents,
   upsertGoogleEvent,
 } from '~/server/google-calendar'
-import { DOCUMENTED_REDIRECT_URIS } from '~/lib/google-redirect'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { sendMailSmtp } from '~/server/smtp'
@@ -512,10 +510,8 @@ export const listCalendarBoard = createServerFn({ method: 'POST' })
     const ctx = await resolveOwnerFromToken(data.accessToken)
     const db = createOwnerSupabase(data.accessToken)
     const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
-    const sessions = blob.offeringSessions || []
-    const offerings = blob.offerings || []
-    let googleEvents: { id: string; summary: string; start: string | null }[] = []
-    let googleError: string | null = null
+    const catalog = catalogFrom(blob)
+    let googleEvents: { id: string; summary: string; start: string | null; end: string | null }[] = []
     let google = blob.googleCalendar || null
     if (google?.access_token) {
       try {
@@ -529,25 +525,18 @@ export const listCalendarBoard = createServerFn({ method: 'POST' })
           id: e.id,
           summary: e.summary || '(no title)',
           start: e.start?.dateTime || e.start?.date || null,
+          end: e.end?.dateTime || e.end?.date || null,
         }))
         await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { googleCalendar: google })
-      } catch (e) {
-        googleError = e instanceof Error ? e.message : 'Google Calendar read failed'
+      } catch {
+        googleEvents = []
       }
     }
     return {
-      sessions,
-      offerings,
-      google: {
-        connected: Boolean(google?.access_token),
-        email: google?.email || null,
-        configured: Boolean(env.googleClientId()),
-        hasSecret: Boolean(env.googleClientSecret()),
-        redirectUri: googleCalendarRedirectUri(),
-        redirectWarnings: googleCalendarRedirectInfo().warnings,
-        authorizedRedirectUris: [...DOCUMENTED_REDIRECT_URIS],
-        error: googleError,
-      },
+      offerings: catalog.offerings,
+      sessions: catalog.sessions,
+      plans: catalog.plans,
+      planLinks: catalog.planLinks,
       googleEvents,
     }
   })

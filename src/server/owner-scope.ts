@@ -73,7 +73,9 @@ export async function loadOwnerClients(
   if (!rows.length) return []
 
   const patientIds = rows.map((r) => r.patient_id)
-  const { data: profiles } = await db
+  const admin = getSupabaseAdmin()
+  // Owner RLS cannot read other users' profiles; the ids are already scoped to this owner's links.
+  const { data: profiles } = await (admin || db)
     .from('profiles')
     .select('id, display_name, referral_code_used')
     .in('id', patientIds)
@@ -81,23 +83,32 @@ export async function loadOwnerClients(
   const profileMap = new Map((profiles || []).map((p) => [p.id, p]))
 
   const emailMap = new Map<string, string>()
-  const admin = getSupabaseAdmin()
+  const metaNameMap = new Map<string, string>()
   if (admin) {
     await Promise.all(
       patientIds.slice(0, 40).map(async (id) => {
         const { data } = await admin.auth.admin.getUserById(id)
         if (data.user?.email) emailMap.set(id, data.user.email)
+        const meta = (data.user?.user_metadata || {}) as Record<string, unknown>
+        const metaName = [meta.full_name, meta.name, meta.display_name].find(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0,
+        )
+        if (metaName) metaNameMap.set(id, metaName.trim())
       }),
     )
   }
 
-  return rows.map((link) =>
-    linkToClient({
+  return rows.map((link) => {
+    const profile = profileMap.get(link.patient_id) || null
+    return linkToClient({
       link,
-      profile: profileMap.get(link.patient_id) || null,
+      profile: {
+        ...profile,
+        display_name: profile?.display_name || metaNameMap.get(link.patient_id) || null,
+      },
       email: emailMap.get(link.patient_id) || null,
-    }),
-  )
+    })
+  })
 }
 
 export async function loadOwnerCodes(doctorId: string, accessToken: string): Promise<OwnerCode[]> {
@@ -233,7 +244,7 @@ export async function loadOwnerPremiumPurchases(
   const premiumIds = [...premiumUserIds].filter((id) => linkByPatient.has(id))
 
   const { data: profiles } = premiumIds.length
-    ? await db.from('profiles').select('id, display_name').in('id', premiumIds)
+    ? await reader.from('profiles').select('id, display_name').in('id', premiumIds)
     : { data: [] as { id: string; display_name: string | null }[] }
   const profileMap = new Map((profiles || []).map((p) => [p.id, p.display_name]))
 
