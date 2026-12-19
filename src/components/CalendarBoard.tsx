@@ -15,7 +15,7 @@ import {
 
 export type CalendarView = 'month' | 'week' | 'day'
 
-const HOUR_PX = 52
+const HOUR_PX = 64
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 function timeLabel(d: Date) {
