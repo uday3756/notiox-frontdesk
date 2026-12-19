@@ -157,8 +157,41 @@ export interface OwnerOffering {
   title: string
   description: string | null
   kind: OfferingKind
+  image_url: string | null
+  /** Independent of `kind`: any kind of offering can be run one client at a time. */
+  is_one_to_one: boolean
+  mode: OfferingMode
+  /** Where an onsite offering happens. Sessions keep their own `location`. */
+  place: string | null
+  /** Required when `mode` is `online`. Sessions keep their own `meeting_url`. */
+  online_url: string | null
   created_at: string
   updated_at: string
+}
+
+export type OfferingMode = 'onsite' | 'online'
+
+export interface OwnerPlanPrice {
+  /** Major currency units, same as the storefront offering price. */
+  amount: number
+  /** ISO 4217 code, e.g. INR. */
+  currency: string
+}
+
+/** A plan is owned by the owner, not an offering; offerings attach plans via OwnerOfferingPlanLink. */
+export interface OwnerPlan {
+  id: string
+  owner_id: string
+  name: string
+  price: OwnerPlanPrice
+  created_at: string
+  updated_at: string
+}
+
+export interface OwnerOfferingPlanLink {
+  offering_id: string
+  plan_id: string
+  created_at: string
 }
 
 export interface OwnerOfferingSection {

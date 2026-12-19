@@ -99,6 +99,11 @@ export const upsertOffering = createServerFn({ method: 'POST' })
         title: data.title.trim(),
         description: data.description?.trim() || null,
         kind: data.kind,
+        image_url: null,
+        is_one_to_one: false,
+        mode: 'onsite',
+        place: null,
+        online_url: null,
         created_at: now,
         updated_at: now,
       }
