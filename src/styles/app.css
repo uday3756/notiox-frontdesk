@@ -626,6 +626,22 @@ code {
   margin-bottom: 1rem;
 }
 
+.nx-asg-tile {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nx-asg-tile.nx-insight-blue { background: linear-gradient(145deg, #dbeafe, #93c5fd); }
+.nx-asg-tile.nx-insight-teal { background: linear-gradient(145deg, #ccfbf1, #5eead4); }
+.nx-asg-tile.nx-insight-rose { background: linear-gradient(145deg, #ffe4e6, #fda4af); }
+.nx-asg-tile.nx-insight-violet { background: linear-gradient(145deg, #ede9fe, #c4b5fd); }
+
+.nx-asg-tile span,
+.nx-asg-tile em {
+  color: rgba(15, 23, 42, 0.68);
+}
+
 .nx-asg-tile em {
   font-style: normal;
   font-size: 0.78rem;
