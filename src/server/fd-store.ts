@@ -75,7 +75,15 @@ export function normalizeOffering(raw: OwnerOffering): OwnerOffering {
     mode: r.mode === 'online' ? 'online' : 'onsite',
     place: str(r.place),
     online_url: str(r.online_url),
+    offering_code: str(r.offering_code),
+    starts_on: isoDate(r.starts_on),
+    ends_on: isoDate(r.ends_on),
+    term: r.term === 'monthly' || r.term === 'fixed' ? r.term : null,
   }
+}
+
+function isoDate(value: unknown): string | null {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
 }
 
 function normalizePlan(raw: unknown): OwnerPlan | null {

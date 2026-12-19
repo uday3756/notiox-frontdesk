@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { fileToBase64 } from '~/lib/file-base64'
 import { formatPlanPrice, isHttpUrl } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
-import type { OfferingKind, OfferingMode, OwnerOffering, OwnerPlan } from '~/lib/types'
+import type { OfferingKind, OfferingMode, OfferingTerm, OwnerOffering, OwnerPlan } from '~/lib/types'
 import {
   linkPlanToOffering,
   unlinkPlanFromOffering,
@@ -11,7 +11,12 @@ import {
 } from '~/server/catalog'
 import { uploadStorefrontMedia } from '~/server/storefront-media'
 
-const STEPS = ['Basics', 'Where', 'Plans', 'Review'] as const
+const STEPS = ['Basics', 'Where', 'When', 'Plans', 'Review'] as const
+
+const TERM_LABELS: Record<OfferingTerm, string> = {
+  monthly: 'Monthly recurring',
+  fixed: 'Fixed term',
+}
 type Step = (typeof STEPS)[number]
 
 const KIND_LABELS: Record<OfferingKind, string> = {
@@ -40,6 +45,10 @@ export function OfferingCreatePanel(props: {
   const [mode, setMode] = useState<OfferingMode>(editing?.mode ?? 'onsite')
   const [place, setPlace] = useState(editing?.place ?? '')
   const [onlineUrl, setOnlineUrl] = useState(editing?.online_url ?? '')
+  const [offeringCode, setOfferingCode] = useState(editing?.offering_code ?? '')
+  const [term, setTerm] = useState<OfferingTerm | null>(editing?.term ?? null)
+  const [startsOn, setStartsOn] = useState(editing?.starts_on ?? '')
+  const [endsOn, setEndsOn] = useState(editing?.ends_on ?? '')
   const [planIds, setPlanIds] = useState<string[]>(props.editingPlanIds)
   const [newPlanOpen, setNewPlanOpen] = useState(false)
   const [planName, setPlanName] = useState('')
@@ -55,7 +64,13 @@ export function OfferingCreatePanel(props: {
     mode === 'online' && !isHttpUrl(onlineUrl.trim())
       ? 'Online offerings need a valid online URL starting with http:// or https://.'
       : null
-  const stepError: Partial<Record<Step, string | null>> = { Basics: basicsError, Where: whereError }
+  const whenError =
+    startsOn && endsOn && endsOn < startsOn ? 'End date must be on or after the start date.' : null
+  const stepError: Partial<Record<Step, string | null>> = {
+    Basics: basicsError,
+    Where: whereError,
+    When: whenError,
+  }
   const stepIndex = STEPS.indexOf(step)
 
   function goTo(target: Step) {
@@ -150,6 +165,10 @@ export function OfferingCreatePanel(props: {
           mode,
           place: mode === 'onsite' ? place : '',
           onlineUrl: mode === 'online' ? onlineUrl : '',
+          offeringCode,
+          startsOn,
+          endsOn,
+          term: term ?? '',
         },
       })
       const offeringId = result.offering.id
@@ -257,6 +276,19 @@ export function OfferingCreatePanel(props: {
             />
           </div>
           <div>
+            <label className="nx-label" htmlFor="offCode">
+              Offering code
+            </label>
+            <input
+              id="offCode"
+              className="nx-input"
+              maxLength={64}
+              placeholder="Optional, e.g. YOGA-101"
+              value={offeringCode}
+              onChange={(e) => setOfferingCode(e.target.value)}
+            />
+          </div>
+          <div>
             <label className="nx-label" htmlFor="offKind">
               Kind
             </label>
@@ -354,6 +386,57 @@ export function OfferingCreatePanel(props: {
         </>
       )}
 
+      {step === 'When' && (
+        <>
+          <div>
+            <span className="nx-label">Term</span>
+            <div className="nx-filters" style={{ marginBottom: 0 }}>
+              {([null, 'monthly', 'fixed'] as const).map((value) => (
+                <button
+                  key={value ?? 'none'}
+                  type="button"
+                  aria-pressed={term === value}
+                  className={`nx-chip${term === value ? ' nx-chip-active' : ''}`}
+                  onClick={() => setTerm(value)}
+                >
+                  {value ? TERM_LABELS[value] : 'Not set'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+            <div>
+              <label className="nx-label" htmlFor="offStarts">
+                Start date
+              </label>
+              <input
+                id="offStarts"
+                className="nx-input"
+                type="date"
+                value={startsOn}
+                onChange={(e) => setStartsOn(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="nx-label" htmlFor="offEnds">
+                End date
+              </label>
+              <input
+                id="offEnds"
+                className="nx-input"
+                type="date"
+                min={startsOn || undefined}
+                value={endsOn}
+                onChange={(e) => setEndsOn(e.target.value)}
+              />
+            </div>
+          </div>
+          <p className="nx-panel-muted" style={{ margin: 0 }}>
+            All optional. Leave the end date empty for an open-ended monthly offering.
+          </p>
+        </>
+      )}
+
       {step === 'Plans' && (
         <>
           {props.plans.length === 0 ? (
@@ -411,6 +494,7 @@ export function OfferingCreatePanel(props: {
         <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '0.4rem 0.9rem' }}>
           <ReviewRow label="Image">{imageUrl ? 'Added' : 'None'}</ReviewRow>
           <ReviewRow label="Title">{title || '—'}</ReviewRow>
+          <ReviewRow label="Code">{offeringCode.trim() || '—'}</ReviewRow>
           <ReviewRow label="Kind">{KIND_LABELS[kind]}</ReviewRow>
           <ReviewRow label="Description">{description || '—'}</ReviewRow>
           <ReviewRow label="1:1">{oneToOne ? 'Yes' : 'No'}</ReviewRow>
@@ -420,6 +504,10 @@ export function OfferingCreatePanel(props: {
           ) : (
             <ReviewRow label="Online URL">{onlineUrl || '—'}</ReviewRow>
           )}
+          <ReviewRow label="Term">{term ? TERM_LABELS[term] : '—'}</ReviewRow>
+          <ReviewRow label="Dates">
+            {startsOn || endsOn ? `${startsOn || '—'} to ${endsOn || '—'}` : '—'}
+          </ReviewRow>
           <ReviewRow label="Plans">
             {selectedPlans.length
               ? selectedPlans.map((p) => `${p.name} (${formatPlanPrice(p.price)})`).join(', ')

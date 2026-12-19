@@ -190,6 +190,11 @@ function OfferingsPage() {
                         >
                           {o.title}
                         </button>
+                        {o.offering_code && (
+                          <span className="nx-badge" style={{ textTransform: 'none' }}>
+                            {o.offering_code}
+                          </span>
+                        )}
                         <span className="nx-badge">{o.kind}</span>
                         <span className="nx-badge">{o.mode === 'online' ? 'Online' : 'Onsite'}</span>
                         {o.is_one_to_one && <span className="nx-badge nx-badge-active">1:1</span>}

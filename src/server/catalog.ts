@@ -49,6 +49,11 @@ function catalogFrom(blob: {
 /** Empty string clears the field; undefined leaves it as it was. */
 const optionalText = z.string().max(2000).optional()
 
+const optionalDate = z
+  .string()
+  .regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Dates must be YYYY-MM-DD')
+  .optional()
+
 const planPriceInput = z.object({
   amount: z.number().finite().nonnegative(),
   currency: z
@@ -95,6 +100,10 @@ export const upsertOffering = createServerFn({ method: 'POST' })
       mode: z.enum(['onsite', 'online']).optional(),
       place: optionalText,
       onlineUrl: optionalText,
+      offeringCode: z.string().max(64).optional(),
+      startsOn: optionalDate,
+      endsOn: optionalDate,
+      term: z.enum(['monthly', 'fixed', '']).optional(),
     }),
   )
   .handler(async ({ data }) => {
@@ -119,6 +128,20 @@ export const upsertOffering = createServerFn({ method: 'POST' })
     }
     if (onlineUrl && !isHttpUrl(onlineUrl)) throw new Error('Online URL must be an http(s) URL')
 
+    const offeringCode = pick(data.offeringCode, prior?.offering_code)
+    if (
+      offeringCode &&
+      offerings.some(
+        (o) => o.id !== prior?.id && o.offering_code?.toLowerCase() === offeringCode.toLowerCase(),
+      )
+    ) {
+      throw new Error(`Another offering already uses the code “${offeringCode}”`)
+    }
+    const startsOn = pick(data.startsOn, prior?.starts_on)
+    const endsOn = pick(data.endsOn, prior?.ends_on)
+    if (startsOn && endsOn && endsOn < startsOn) throw new Error('End date must be on or after the start date')
+    const term = data.term === undefined ? (prior?.term ?? null) : data.term || null
+
     const fields = {
       title: data.title.trim(),
       description: data.description?.trim() || null,
@@ -128,6 +151,10 @@ export const upsertOffering = createServerFn({ method: 'POST' })
       mode,
       place: pick(data.place, prior?.place),
       online_url: onlineUrl,
+      offering_code: offeringCode,
+      starts_on: startsOn,
+      ends_on: endsOn,
+      term,
       updated_at: now,
     }
     let offering: OwnerOffering
@@ -418,12 +445,23 @@ export const getPublicOffering = createServerFn({ method: 'GET' })
     const offering = (blob.offerings || []).find((o) => o.id === data.offeringId)
     if (!offering) throw new Error('Offering not found')
     const sections = (blob.offeringSections || []).filter((s) => s.offering_id === offering.id)
-    const sessions = (blob.offeringSessions || []).filter((s) => s.offering_id === offering.id)
+    // Join links are for booked clients only, so they never leave the server here.
+    const sessions = (blob.offeringSessions || [])
+      .filter((s) => s.offering_id === offering.id)
+      .map(({ meeting_url: _url, google_event_id: _event, ...s }) => s)
+    const { online_url: _onlineUrl, owner_id: _owner, ...publicOffering } = offering
+    const planIds = new Set(
+      (blob.offeringPlanLinks || []).filter((l) => l.offering_id === offering.id).map((l) => l.plan_id),
+    )
+    const plans = (blob.plans || [])
+      .filter((p) => planIds.has(p.id))
+      .map((p) => ({ id: p.id, name: p.name, price: p.price }))
     return {
       hostName: doctor.clinic_organization || doctor.full_name || 'Front Desk',
-      offering,
+      offering: publicOffering,
       sections,
       sessions,
+      plans,
     }
   })
 
