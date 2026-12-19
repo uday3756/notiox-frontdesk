@@ -15,7 +15,7 @@ const BASE_TABS = [
     icon: IconPeople,
     feature: 'clients' as const,
   },
-  { to: '/tasks', label: 'Tasks', icon: IconTasks, feature: 'tasks' as const },
+  { to: '/tasks', label: 'Assignments', icon: IconTasks, feature: 'tasks' as const },
   { to: '/offerings', label: 'Offerings', icon: IconOffer, feature: 'offerings' as const },
   {
     to: '/storefront',

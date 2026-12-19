@@ -147,13 +147,15 @@ function OfferingsPage() {
               }}
             />
           )}
-          <PlansPanel
-            plans={plans}
-            links={planLinks}
-            offerings={offerings}
-            onChanged={state.reload}
-            onMessage={setMsg}
-          />
+          {!panel && (
+            <PlansPanel
+              plans={plans}
+              links={planLinks}
+              offerings={offerings}
+              onChanged={state.reload}
+              onMessage={setMsg}
+            />
+          )}
         </div>
 
         <div className="nx-panel nx-animate-in-delay" style={{ alignSelf: 'start' }}>

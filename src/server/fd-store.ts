@@ -20,6 +20,7 @@ import { normalizeAudience } from '~/lib/audience'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 
 const MARKER = '__nxfd__'
+export const MAX_GALLERY = 5
 
 export type WorkspaceBlob = {
   topics: OwnerTopic[]
@@ -34,6 +35,8 @@ export type WorkspaceBlob = {
   plans?: OwnerPlan[]
   /** Many-to-many: a plan can be attached to many offerings and vice versa. */
   offeringPlanLinks?: OwnerOfferingPlanLink[]
+  /** Topic id → offering id. Lives here because fd_topics has no offering column. */
+  topicOfferings?: Record<string, string>
   googleCalendar?: GoogleCalendarConnection | null
   /** Notio Teams site binding: which ownerSlug this doctor publishes to. */
   storefront?: OwnerStorefrontLink | null
@@ -55,6 +58,7 @@ function emptyBlob(): Blob {
     offeringSessions: [],
     plans: [],
     offeringPlanLinks: [],
+    topicOfferings: {},
     googleCalendar: null,
     storefront: null,
     bio: '',
@@ -71,6 +75,9 @@ export function normalizeOffering(raw: OwnerOffering): OwnerOffering {
   return {
     ...raw,
     image_url: str(r.image_url),
+    gallery_urls: Array.isArray(r.gallery_urls)
+      ? r.gallery_urls.filter((u): u is string => typeof u === 'string' && /^https?:\/\//.test(u)).slice(0, MAX_GALLERY)
+      : [],
     is_one_to_one: r.is_one_to_one === true,
     mode: r.mode === 'online' ? 'online' : 'onsite',
     place: str(r.place),
@@ -219,6 +226,7 @@ export async function loadWorkspace(
       offeringSessions: notesBlob.offeringSessions || [],
       plans: notesBlob.plans || [],
       offeringPlanLinks: notesBlob.offeringPlanLinks || [],
+      topicOfferings: notesBlob.topicOfferings || {},
       googleCalendar: notesBlob.googleCalendar ?? null,
       storefront: notesBlob.storefront ?? null,
     },
@@ -249,6 +257,15 @@ export async function saveNotesBlob(
     .select('id')
   if (error) throw new Error(error.message)
   if (!data?.length) throw new Error('Could not update doctor profile (no matching row).')
+}
+
+/** Current doctors.notes, for requests that write the blob more than once. */
+export async function readDoctorNotes(doctorId: string, fallback: string | null): Promise<string | null> {
+  const admin = getSupabaseAdmin()
+  if (!admin) return fallback
+  const { data, error } = await admin.from('doctors').select('notes').eq('id', doctorId).maybeSingle()
+  if (error || !data) return fallback
+  return (data.notes as string | null) ?? null
 }
 
 export async function insertTopic(
