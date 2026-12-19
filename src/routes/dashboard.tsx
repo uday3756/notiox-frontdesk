@@ -13,7 +13,6 @@ import {
   scheduleLoad,
   STATUS_META,
   statusGroup,
-  type Briefing,
   type InsightsRange,
   type JoinBucket,
   type StatusGroup,
@@ -23,7 +22,7 @@ import { premiumPlanLabel } from '~/lib/premium'
 import { getAccessToken } from '~/lib/session'
 import { ROLE_LABELS } from '~/lib/types'
 import { getBootstrap } from '~/server/data'
-import { generateInsightsBriefing, getInsights } from '~/server/insights'
+import { askAssistant, getInsights } from '~/server/insights'
 
 export const Route = createFileRoute('/dashboard')({
   component: () => (
@@ -41,14 +40,14 @@ type RosterFilter =
 
 const CODE_PALETTE = ['#0d9488', '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b']
 
-const QUESTIONS = [
-  'Summarize my month',
-  'Who needs a nudge?',
-  'What should I promote next?',
-  'How is my schedule looking?',
+const SUGGESTIONS = [
+  'Summarize my practice this month',
+  'Write a warm welcome message for a new client',
+  'Which offering should I promote next, and why?',
+  'Draft a reminder for clients with overdue tasks',
 ]
 
-type BriefingResult = Briefing & { source: 'ai' | 'rules'; model: string | null; warning: string | null }
+type ChatTurn = { role: 'user' | 'assistant'; content: string; model?: string }
 
 function DashboardPage() {
   const fetchAll = useCallback(async (accessToken: string | undefined) => {
@@ -203,7 +202,7 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
         {tile('Premium', summary.premiumPurchases, 'teal', { sub: 'Via your refer code' })}
       </div>
 
-      <BriefingCard range={range} />
+      <AssistantCard range={range} />
 
       <div className="nx-split nx-animate-in" style={{ marginBottom: '1rem' }}>
         <JoinsChart
@@ -483,108 +482,162 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
   )
 }
 
-function BriefingCard({ range }: { range: InsightsRange }) {
-  const [question, setQuestion] = useState('')
-  const [asked, setAsked] = useState<string | null>(null)
+function AssistantCard({ range }: { range: InsightsRange }) {
+  const [turns, setTurns] = useState<ChatTurn[]>([])
+  const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<BriefingResult | null>(null)
   const [error, setError] = useState<string | null>(null)
-
-  const run = useCallback(
-    async (q?: string) => {
-      setBusy(true)
-      setError(null)
-      setAsked(q || null)
-      try {
-        const accessToken = (await getAccessToken()) || undefined
-        const res = await generateInsightsBriefing({ data: { accessToken, range, question: q } })
-        setResult(res)
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Could not build the briefing')
-      } finally {
-        setBusy(false)
-      }
-    },
-    [range],
-  )
+  const [copied, setCopied] = useState<number | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    void run()
-  }, [run])
+    const el = listRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [turns, busy])
 
-  const toneMeta = {
-    good: { label: 'Going well', bg: '#dcfce7', fg: '#166534' },
-    watch: { label: 'Watch', bg: '#fef3c7', fg: '#92400e' },
-    idea: { label: 'Idea', bg: '#e0e7ff', fg: '#3730a3' },
-  } as const
+  async function send(history: ChatTurn[]) {
+    setBusy(true)
+    setError(null)
+    try {
+      const accessToken = (await getAccessToken()) || undefined
+      const res = await askAssistant({
+        data: {
+          accessToken,
+          range,
+          messages: history.map(({ role, content }) => ({ role, content: content.slice(0, 4000) })).slice(-20),
+        },
+      })
+      setTurns([...history, { role: 'assistant', content: res.reply, model: res.model }])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The assistant could not answer')
+    } finally {
+      setBusy(false)
+      inputRef.current?.focus()
+    }
+  }
+
+  function ask(text: string) {
+    const q = text.trim()
+    if (!q || busy) return
+    const history: ChatTurn[] = [...turns, { role: 'user', content: q }]
+    setTurns(history)
+    setDraft('')
+    void send(history)
+  }
+
+  const lastModel = [...turns].reverse().find((t) => t.model)?.model
 
   return (
-    <section className="nx-ins-brief nx-animate-in" aria-busy={busy}>
-      <div className="nx-ins-brief-head">
+    <section className="nx-panel nx-ai nx-animate-in" aria-label="AI assistant" aria-busy={busy}>
+      <div className="nx-ai-head">
         <div>
-          <span className="nx-ins-brief-kicker">
-            {result?.source === 'ai' ? `AI briefing · ${result.model}` : result ? 'Briefing · rule-based' : 'Briefing'}
-          </span>
-          <h2 className="font-display">
-            {busy ? 'Reading your numbers…' : result?.headline || error || 'Your briefing'}
+          <h2 className="nx-panel-title" style={{ margin: 0 }}>
+            Assistant
           </h2>
-          {asked && !busy ? <p className="nx-ins-brief-asked">You asked: “{asked}”</p> : null}
+          <p className="nx-panel-muted" style={{ margin: 0 }}>
+            Ask anything: write messages, plan offerings, or ask about your numbers.
+          </p>
+        </div>
+        <div className="nx-ai-head-meta">
+          {lastModel ? <span className="nx-ai-model">{lastModel}</span> : null}
+          {turns.length > 0 && (
+            <button
+              type="button"
+              className="nx-btn nx-btn-ghost"
+              disabled={busy}
+              onClick={() => {
+                setTurns([])
+                setError(null)
+                inputRef.current?.focus()
+              }}
+            >
+              New chat
+            </button>
+          )}
         </div>
       </div>
-      {result && !busy ? (
-        <>
-          <div className="nx-ins-brief-grid">
-            {result.insights.map((i) => (
-              <div key={i.title} className="nx-ins-brief-item">
-                <span style={{ background: toneMeta[i.tone].bg, color: toneMeta[i.tone].fg }}>{toneMeta[i.tone].label}</span>
-                <strong>{i.title}</strong>
-                <p>{i.detail}</p>
-              </div>
+
+      <div ref={listRef} className="nx-ai-log" aria-live="polite">
+        {turns.length === 0 && !busy ? (
+          <div className="nx-ai-empty">
+            {SUGGESTIONS.map((q) => (
+              <button key={q} type="button" className="nx-ai-suggest" onClick={() => ask(q)}>
+                {q}
+              </button>
             ))}
           </div>
-          {result.actions.length ? (
-            <ul className="nx-ins-brief-actions">
-              {result.actions.map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          ) : null}
-        </>
-      ) : busy ? (
-        <div className="nx-ins-brief-grid">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="nx-ins-brief-item nx-ins-skeleton" />
-          ))}
-        </div>
-      ) : null}
+        ) : (
+          turns.map((t, i) => (
+            <div key={i} className={`nx-ai-msg nx-ai-${t.role}`}>
+              <div className="nx-ai-bubble">{t.content}</div>
+              {t.role === 'assistant' && (
+                <button
+                  type="button"
+                  className="nx-ai-copy"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(t.content).then(() => {
+                      setCopied(i)
+                      window.setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500)
+                    })
+                  }}
+                >
+                  {copied === i ? 'Copied' : 'Copy'}
+                </button>
+              )}
+            </div>
+          ))
+        )}
+        {busy && (
+          <div className="nx-ai-msg nx-ai-assistant">
+            <div className="nx-ai-bubble nx-ai-typing" aria-label="Thinking">
+              <span />
+              <span />
+              <span />
+            </div>
+          </div>
+        )}
+        {error && (
+          <div className="nx-ai-error" role="alert">
+            {error}
+            <button type="button" className="nx-btn nx-btn-ghost" onClick={() => void send(turns)} disabled={busy}>
+              Try again
+            </button>
+          </div>
+        )}
+      </div>
+
       <form
-        className="nx-ins-ask"
+        className="nx-ai-compose"
         onSubmit={(e) => {
           e.preventDefault()
-          if (question.trim()) void run(question.trim())
+          ask(draft)
         }}
       >
-        {QUESTIONS.map((q) => (
-          <button key={q} type="button" className="nx-ins-q" disabled={busy} onClick={() => void run(q)}>
-            {q}
-          </button>
-        ))}
-        <input
+        <textarea
+          ref={inputRef}
           className="nx-input"
-          placeholder="Ask about your clients, tasks or schedule…"
-          value={question}
-          maxLength={300}
-          onChange={(e) => setQuestion(e.target.value)}
+          rows={2}
+          placeholder="Message the assistant…  (Enter to send, Shift+Enter for a new line)"
+          aria-label="Message the assistant"
+          value={draft}
+          maxLength={4000}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              ask(draft)
+            }
+          }}
         />
-        <button type="submit" className="nx-btn nx-btn-primary" disabled={busy || !question.trim()}>
-          Ask
+        <button type="submit" className="nx-btn nx-btn-primary" disabled={busy || !draft.trim()}>
+          Send
         </button>
       </form>
-      {result?.source === 'rules' && result.warning ? (
-        <p className="nx-ins-brief-note">AI unavailable ({result.warning}); showing rule-based insights from live data.</p>
-      ) : (
-        <p className="nx-ins-brief-note">Only counts, offering titles and plan prices are sent to the model — never names or emails.</p>
-      )}
+      <p className="nx-ai-note">
+        Uses the same AI as AI Studio. Only counts, offering titles and plan prices from your practice are shared,
+        never client names or emails.
+      </p>
     </section>
   )
 }
