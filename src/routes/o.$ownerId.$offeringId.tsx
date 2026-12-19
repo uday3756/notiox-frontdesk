@@ -1,6 +1,16 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
+import { formatPlanPrice } from '~/lib/offering-format'
 import { getPublicOffering } from '~/server/catalog'
+
+function formatDay(isoDay: string) {
+  const [y, m, d] = isoDay.split('-').map(Number)
+  return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
+}
 
 export const Route = createFileRoute('/o/$ownerId/$offeringId')({
   component: PublicOfferingPage,
@@ -46,11 +56,61 @@ function PublicOfferingPage() {
     )
   }
 
+  const { offering, plans } = data
+  const facts: { label: string; value: string }[] = []
+  if (offering.offering_code) facts.push({ label: 'Code', value: offering.offering_code })
+  facts.push({
+    label: 'Where',
+    value: offering.mode === 'online' ? 'Online' : offering.place || 'Onsite',
+  })
+  if (offering.is_one_to_one) facts.push({ label: 'Format', value: '1:1' })
+  if (offering.term) {
+    facts.push({ label: 'Term', value: offering.term === 'monthly' ? 'Monthly recurring' : 'Fixed term' })
+  }
+  if (offering.starts_on) facts.push({ label: 'Starts', value: formatDay(offering.starts_on) })
+  if (offering.ends_on) facts.push({ label: 'Ends', value: formatDay(offering.ends_on) })
+
   return (
     <main style={{ maxWidth: 720, margin: '2rem auto', padding: '0 1rem' }}>
+      {offering.image_url && (
+        <img
+          src={offering.image_url}
+          alt=""
+          style={{ width: '100%', maxHeight: 320, objectFit: 'cover', borderRadius: '0.6rem', marginBottom: '1rem' }}
+        />
+      )}
       <p style={{ color: 'var(--nx-muted)' }}>{data.hostName}</p>
-      <h1 className="font-display">{data.offering.title}</h1>
-      <p>{data.offering.description}</p>
+      <h1 className="font-display">{offering.title}</h1>
+      {offering.description && <p>{offering.description}</p>}
+      <dl
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'auto 1fr',
+          gap: '0.35rem 1rem',
+          margin: '0 0 1rem',
+        }}
+      >
+        {facts.map((f) => (
+          <Fragment key={f.label}>
+            <dt className="nx-label" style={{ margin: 0 }}>
+              {f.label}
+            </dt>
+            <dd style={{ margin: 0 }}>{f.value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {plans.length > 0 && (
+        <section className="nx-panel" style={{ marginBottom: '1rem' }}>
+          <h2>Plans</h2>
+          <ul style={{ margin: 0, paddingLeft: '1.1rem', display: 'grid', gap: '0.35rem' }}>
+            {plans.map((p) => (
+              <li key={p.id}>
+                {p.name} · <strong>{formatPlanPrice(p.price)}</strong>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {data.sections.map((section) => (
         <section key={section.id} className="nx-panel" style={{ marginBottom: '1rem' }}>
           <h2>{section.title}</h2>

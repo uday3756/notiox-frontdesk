@@ -5,8 +5,10 @@ import type {
   OwnerAppConnection,
   OwnerAudience,
   OwnerOffering,
+  OwnerOfferingPlanLink,
   OwnerOfferingSection,
   OwnerOfferingSession,
+  OwnerPlan,
   OwnerSmtpConfig,
   OwnerStorefrontLink,
   OwnerTask,
@@ -29,6 +31,9 @@ export type WorkspaceBlob = {
   offerings?: OwnerOffering[]
   offeringSections?: OwnerOfferingSection[]
   offeringSessions?: OwnerOfferingSession[]
+  plans?: OwnerPlan[]
+  /** Many-to-many: a plan can be attached to many offerings and vice versa. */
+  offeringPlanLinks?: OwnerOfferingPlanLink[]
   googleCalendar?: GoogleCalendarConnection | null
   /** Notio Teams site binding: which ownerSlug this doctor publishes to. */
   storefront?: OwnerStorefrontLink | null
@@ -48,10 +53,64 @@ function emptyBlob(): Blob {
     offerings: [],
     offeringSections: [],
     offeringSessions: [],
+    plans: [],
+    offeringPlanLinks: [],
     googleCalendar: null,
     storefront: null,
     bio: '',
   }
+}
+
+function str(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+/** Fills fields added after an offering was saved, so older blobs keep loading. */
+export function normalizeOffering(raw: OwnerOffering): OwnerOffering {
+  const r = raw as Partial<OwnerOffering>
+  return {
+    ...raw,
+    image_url: str(r.image_url),
+    is_one_to_one: r.is_one_to_one === true,
+    mode: r.mode === 'online' ? 'online' : 'onsite',
+    place: str(r.place),
+    online_url: str(r.online_url),
+    offering_code: str(r.offering_code),
+    starts_on: isoDate(r.starts_on),
+    ends_on: isoDate(r.ends_on),
+    term: r.term === 'monthly' || r.term === 'fixed' ? r.term : null,
+  }
+}
+
+function isoDate(value: unknown): string | null {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
+}
+
+function normalizePlan(raw: unknown): OwnerPlan | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Partial<OwnerPlan>
+  const amount = Number(r.price?.amount)
+  const currency = str(r.price?.currency)
+  if (!str(r.id) || !str(r.name) || !Number.isFinite(amount) || amount < 0 || !currency) return null
+  return { ...(r as OwnerPlan), price: { amount, currency: currency.toUpperCase() } }
+}
+
+function normalizeWorkspaceCatalog(blob: Blob): Blob {
+  const offerings = (blob.offerings || [])
+    .filter((o): o is OwnerOffering => Boolean(o && typeof o === 'object' && str(o.id)))
+    .map(normalizeOffering)
+  const plans = (blob.plans || []).map(normalizePlan).filter((p): p is OwnerPlan => p !== null)
+  const offeringIds = new Set(offerings.map((o) => o.id))
+  const planIds = new Set(plans.map((p) => p.id))
+  const seen = new Set<string>()
+  const offeringPlanLinks = (blob.offeringPlanLinks || []).filter((l) => {
+    if (!l || !offeringIds.has(l.offering_id) || !planIds.has(l.plan_id)) return false
+    const key = `${l.offering_id}:${l.plan_id}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return { ...blob, offerings, plans, offeringPlanLinks }
 }
 
 export function splitDoctorNotes(notes: string | null): { bio: string; blob: Blob } {
@@ -59,7 +118,7 @@ export function splitDoctorNotes(notes: string | null): { bio: string; blob: Blo
   try {
     const parsed = JSON.parse(notes) as { [MARKER]?: Blob; bio?: string }
     if (parsed && typeof parsed === 'object' && parsed[MARKER]) {
-      const blob = { ...emptyBlob(), ...parsed[MARKER] }
+      const blob = normalizeWorkspaceCatalog({ ...emptyBlob(), ...parsed[MARKER] })
       return { bio: typeof parsed.bio === 'string' ? parsed.bio : blob.bio || '', blob }
     }
   } catch {
@@ -158,6 +217,8 @@ export async function loadWorkspace(
       offerings: notesBlob.offerings || [],
       offeringSections: notesBlob.offeringSections || [],
       offeringSessions: notesBlob.offeringSessions || [],
+      plans: notesBlob.plans || [],
+      offeringPlanLinks: notesBlob.offeringPlanLinks || [],
       googleCalendar: notesBlob.googleCalendar ?? null,
       storefront: notesBlob.storefront ?? null,
     },
