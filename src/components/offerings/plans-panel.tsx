@@ -76,7 +76,7 @@ export function PlansPanel(props: {
           No plans yet.
         </p>
       ) : (
-        <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: '0.75rem' }}>
+        <ul className="nx-plan-list">
           {props.plans.map((plan) => {
             const attachedIds = new Set(
               props.links.filter((l) => l.plan_id === plan.id).map((l) => l.offering_id),
@@ -84,13 +84,13 @@ export function PlansPanel(props: {
             const attached = props.offerings.filter((o) => attachedIds.has(o.id))
             const available = props.offerings.filter((o) => !attachedIds.has(o.id))
             return (
-              <li key={plan.id} style={{ display: 'grid', gap: '0.35rem' }}>
-                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <li key={plan.id} className={`nx-plan-item${editId === plan.id ? ' nx-plan-item-on' : ''}`}>
+                <div className="nx-plan-head">
                   <strong>{plan.name}</strong>
-                  <span className="nx-badge">{formatPlanPrice(plan.price)}</span>
+                  <span className="nx-plan-price">{formatPlanPrice(plan.price)}</span>
                   <button
                     type="button"
-                    className="nx-btn nx-btn-ghost"
+                    className="nx-off-link"
                     onClick={() => {
                       setEditId(plan.id)
                       setName(plan.name)
@@ -102,7 +102,7 @@ export function PlansPanel(props: {
                   </button>
                   <button
                     type="button"
-                    className="nx-btn nx-btn-ghost"
+                    className="nx-off-link nx-plan-remove"
                     disabled={busy}
                     onClick={() => {
                       const note = attached.length
@@ -119,7 +119,7 @@ export function PlansPanel(props: {
                     Remove
                   </button>
                 </div>
-                <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <div className="nx-plan-on">
                   <span className="nx-panel-muted" style={{ margin: 0 }}>
                     {attached.length ? 'On:' : 'Not attached to any offering.'}
                   </span>
@@ -147,7 +147,7 @@ export function PlansPanel(props: {
                 </div>
                 {available.length > 0 && (
                   <select
-                    className="nx-select"
+                    className="nx-select nx-plan-attach"
                     aria-label={`Attach ${plan.name} to an offering`}
                     value=""
                     disabled={busy}
@@ -161,7 +161,7 @@ export function PlansPanel(props: {
                       }, 'Could not attach the plan')
                     }}
                   >
-                    <option value="">Attach to offering…</option>
+                    <option value="">+ Attach to an offering…</option>
                     {available.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.title}
@@ -175,7 +175,7 @@ export function PlansPanel(props: {
         </ul>
       )}
 
-      <form className="nx-form-grid" onSubmit={save}>
+      <form className="nx-form-grid nx-plan-new" onSubmit={save}>
         <h3 style={{ margin: 0, fontSize: '0.95rem' }}>{editId ? 'Edit plan' : 'New plan'}</h3>
         <PlanFields
           idPrefix="planPanel"
