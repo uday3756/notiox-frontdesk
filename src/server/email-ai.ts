@@ -1,7 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { escapeHtml } from '~/lib/email-html'
-import { env, hasSupabase } from '~/lib/env'
+import { hasSupabase } from '~/lib/env'
+import { aiConfigured, chatComplete, parseJsonReply } from '~/server/ai'
 import { resolveOwnerFromToken } from '~/server/owner-scope'
 
 const input = z.object({
@@ -40,10 +41,7 @@ function localTemplate(data: z.infer<typeof input>, brand: string) {
 }
 
 async function llmTemplate(data: z.infer<typeof input>, brand: string) {
-  const apiKey = env.aiApiKey()
-  const apiUrl = env.aiChatUrl()
-  const model = env.aiModel()
-  if (!apiKey || !apiUrl) return null
+  if (!aiConfigured()) return null
 
   const system = `You write HTML email templates for coaches, clinicians, and clinics.
 Return ONLY valid JSON: {"subject":"...","html":"..."}.
@@ -64,34 +62,14 @@ Rules:
     linkLabel: data.linkLabel || 'Open link',
   })
 
-  const res = await fetch(apiUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.5,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    }),
-  })
-
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`AI provider error (${res.status}): ${text.slice(0, 180)}`)
-  }
-
-  const json = (await res.json()) as {
-    choices?: { message?: { content?: string } }[]
-  }
-  const content = json.choices?.[0]?.message?.content || ''
-  const match = content.match(/\{[\s\S]*\}/)
-  if (!match) throw new Error('AI did not return JSON')
-  const parsed = JSON.parse(match[0]) as { subject?: string; html?: string }
+  const { content } = await chatComplete(
+    [
+      { role: 'system', content: system },
+      { role: 'user', content: user },
+    ],
+    { temperature: 0.5, maxTokens: 1600 },
+  )
+  const parsed = parseJsonReply<{ subject?: string; html?: string }>(content)
   if (!parsed.html) throw new Error('AI JSON missing html')
   return {
     subject: parsed.subject || `A note from ${brand}`,

@@ -1,12 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { normalizeAudience } from '~/lib/audience'
-import { env, hasSupabase } from '~/lib/env'
+import { hasSupabase } from '~/lib/env'
+import { aiConfigured, chatComplete } from '~/server/ai'
 import {
   briefingFacts,
-  ruleBriefing,
-  type Briefing,
-  type BriefingFacts,
   type InsightsCatalog,
   type InsightsClient,
 } from '~/lib/insights-stats'
@@ -74,74 +72,29 @@ export const getInsights = createServerFn({ method: 'POST' })
       summary,
       premium,
       catalog,
-      ai: { configured: Boolean(env.aiApiKey()), model: env.aiModel() },
+      ai: { configured: aiConfigured() },
     }
   })
 
-const SYSTEM_PROMPT = `You are the insights analyst inside Front Desk, an owner console for coaches and ADHD trainers.
-You receive aggregated, anonymous business facts as JSON and an optional owner question.
-Return ONLY valid JSON with this shape:
-{"headline":"one sentence, under 22 words","insights":[{"title":"under 9 words","detail":"one or two short sentences","tone":"good|watch|idea"}],"actions":["short imperative next step"]}
-Rules:
-- 3 or 4 insights, 2 or 3 actions. Plain, warm, specific language an ADHD coach can scan fast.
-- Use only numbers present in the facts. Never invent clients, revenue, or percentages that are not derivable.
-- Refer to offerings and plans by their titles when useful. No names or emails exist in the data; do not make any up.
-- If the owner asked a question, make the headline answer it directly.`
+const ASSISTANT_PROMPT = `You are the AI assistant inside Front Desk, the console a coach, trainer or clinic owner uses to run their practice.
+Help with anything the owner asks: writing messages, emails and social posts, planning offerings and plans, pricing ideas, session plans, coaching tips, or explaining their numbers.
+You also receive live, aggregated facts about their practice as JSON (counts, offering titles, plan prices, upcoming schedule). Use them when the question is about the practice, and only quote numbers that are in the facts. No client names or emails are included; do not invent any.
+Reply in plain text. Keep it short and easy to scan: short paragraphs, or lines starting with "- " for lists. No markdown headings, tables or bold.`
 
-async function modelBriefing(facts: BriefingFacts, question: string | undefined): Promise<Briefing | null> {
-  const apiKey = env.aiApiKey()
-  if (!apiKey) return null
-  const model = env.aiModel()
-  const res = await fetch(env.aiChatUrl(), {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      temperature: 0.4,
-      max_completion_tokens: 1400,
-      ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}),
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({ question: question || null, facts }) },
-      ],
-    }),
-    signal: AbortSignal.timeout(20000),
-  })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`AI provider error (${res.status}): ${text.slice(0, 160)}`)
-  }
-  const json = (await res.json()) as { choices?: { message?: { content?: string } }[] }
-  const content = json.choices?.[0]?.message?.content || ''
-  const match = content.match(/\{[\s\S]*\}/)
-  if (!match) throw new Error('AI did not return JSON')
-  const parsed = JSON.parse(match[0]) as Partial<Briefing>
-  const insights = (parsed.insights || [])
-    .filter((i) => i && typeof i.title === 'string' && typeof i.detail === 'string')
-    .slice(0, 4)
-    .map((i) => ({
-      title: i.title,
-      detail: i.detail,
-      tone: (['good', 'watch', 'idea'] as const).includes(i.tone as 'good') ? i.tone : 'idea',
-    }))
-  if (!parsed.headline || !insights.length) throw new Error('AI JSON missing fields')
-  return {
-    headline: parsed.headline,
-    insights,
-    actions: (parsed.actions || []).filter((a): a is string => typeof a === 'string').slice(0, 3),
-  }
-}
+const chatInput = tokenInput.extend({
+  range: rangeInput,
+  messages: z
+    .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
+    .min(1)
+    .max(20),
+})
 
-export const generateInsightsBriefing = createServerFn({ method: 'POST' })
-  .validator(
-    tokenInput.extend({
-      range: rangeInput,
-      question: z.string().max(300).optional(),
-    }),
-  )
+export const askAssistant = createServerFn({ method: 'POST' })
+  .validator(chatInput)
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
-    const { clients, codes, premium, summary, catalog } = await loadInsightsData(data.accessToken)
+    if (data.messages[data.messages.length - 1]?.role !== 'user') throw new Error('Ask a question first')
+    const { ctx, clients, codes, premium, summary, catalog } = await loadInsightsData(data.accessToken)
     const facts = briefingFacts({
       clients,
       codes,
@@ -155,22 +108,17 @@ export const generateInsightsBriefing = createServerFn({ method: 'POST' })
       premiumPurchases: premium.count,
       range: data.range,
     })
-    const question = data.question?.trim() || undefined
-    try {
-      const ai = await modelBriefing(facts, question)
-      if (ai) return { ...ai, source: 'ai' as const, model: env.aiModel(), warning: null }
-    } catch (e) {
-      return {
-        ...ruleBriefing(facts),
-        source: 'rules' as const,
-        model: null,
-        warning: e instanceof Error ? e.message : 'AI provider failed',
-      }
-    }
-    return {
-      ...ruleBriefing(facts),
-      source: 'rules' as const,
-      model: null,
-      warning: 'No AI key configured on this deployment',
-    }
+    const practice = ctx.owner.brand_name || null
+    const { content, model } = await chatComplete(
+      [
+        { role: 'system', content: ASSISTANT_PROMPT },
+        {
+          role: 'system',
+          content: `Practice facts (${new Date().toISOString().slice(0, 10)}): ${JSON.stringify({ practice, ...facts })}`,
+        },
+        ...data.messages.slice(-12),
+      ],
+      { temperature: 0.6, maxTokens: 1400, timeoutMs: 30000 },
+    )
+    return { reply: content.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, ''), model }
   })
