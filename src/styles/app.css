@@ -978,12 +978,13 @@ code {
 }
 
 /* Composer */
-.nx-asg-composer {
+.nx-panel.nx-asg-composer {
   display: grid;
   gap: 1rem;
   align-content: start;
   padding: 0;
   overflow: hidden;
+  scroll-margin-top: 4.5rem;
 }
 
 .nx-asg-composer > * {
@@ -1549,7 +1550,7 @@ code {
   font-weight: 650;
 }
 
-.nx-asg-success {
+.nx-panel.nx-asg-success {
   justify-items: start;
   gap: 0.6rem;
   padding-top: 1.4rem;

@@ -589,9 +589,17 @@ function AssignComposer(props: {
   const [done, setDone] = useState<AssignedSummary | null>(null)
   const rootRef = useRef<HTMLElement>(null)
 
+  const mounted = useRef(false)
+
   useEffect(() => {
-    if (done) rootRef.current?.scrollIntoView({ block: 'nearest' })
-    rootRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: Boolean(done) })
+    if (!mounted.current) {
+      mounted.current = true
+      return
+    }
+    const root = rootRef.current
+    if (!root) return
+    if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: 'start' })
+    root.querySelector<HTMLElement>('[data-autofocus]')?.focus({ preventScroll: true })
   }, [step, done])
 
   const assignable = clients.filter((c) => c.status !== 'inactive')
