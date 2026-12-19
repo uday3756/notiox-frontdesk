@@ -41,7 +41,7 @@ function localTemplate(data: z.infer<typeof input>, brand: string) {
 
 async function llmTemplate(data: z.infer<typeof input>, brand: string) {
   const apiKey = env.aiApiKey()
-  const apiUrl = env.aiApiUrl()
+  const apiUrl = env.aiChatUrl()
   const model = env.aiModel()
   if (!apiKey || !apiUrl) return null
 
