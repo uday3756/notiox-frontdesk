@@ -20,7 +20,7 @@ function GoogleCalendarCallback() {
     if (err) {
       setError(
         err === 'redirect_uri_mismatch'
-          ? 'Google rejected the redirect URI. Add the exact URI shown on the Calendar page to the OAuth client in Google Cloud Console, then try again.'
+          ? 'Google rejected the redirect URI. Add the exact URI shown under Settings → Google Calendar to the OAuth client in Google Cloud Console, then try again.'
           : err,
       )
       return
@@ -35,7 +35,7 @@ function GoogleCalendarCallback() {
         const accessToken = await getAccessToken()
         if (!accessToken) throw new Error('Sign in to Front Desk first, then connect Google Calendar.')
         const result = await finishGoogleCalendar({ data: { accessToken, code, state } })
-        if (!cancelled) navigate({ to: result.returnPath || '/calendar' })
+        if (!cancelled) navigate({ to: result.returnPath || '/settings' })
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Google Calendar connect failed')
       }
@@ -54,8 +54,8 @@ function GoogleCalendarCallback() {
         {error ? (
           <>
             <p>{error}</p>
-            <a className="nx-btn nx-btn-ghost" href="/calendar">
-              Back to Calendar
+            <a className="nx-btn nx-btn-ghost" href="/settings">
+              Back to Settings
             </a>
           </>
         ) : (

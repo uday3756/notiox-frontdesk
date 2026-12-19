@@ -10,7 +10,8 @@
     "start": "node .output/server/index.mjs",
     "preview": "vite preview --port 3000",
     "typecheck": "tsc --noEmit",
-    "check:google-redirect": "node scripts/check-google-redirect.mjs"
+    "check:google-redirect": "node scripts/check-google-redirect.mjs",
+    "check:calendar-grid": "node scripts/check-calendar-grid.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

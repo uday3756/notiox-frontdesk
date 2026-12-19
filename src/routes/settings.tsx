@@ -16,6 +16,7 @@ import {
   saveSmtpSettings,
   updateSettings,
 } from '~/server/data'
+import { disconnectGoogleCalendar, startGoogleCalendar } from '~/server/catalog'
 
 export const Route = createFileRoute('/settings')({
   component: () => (
@@ -499,6 +500,101 @@ function SettingsPage() {
           )}
         </div>
         {smtpMsg && <p style={{ margin: 0 }}>{smtpMsg}</p>}
+      </section>
+
+      <section className="nx-panel nx-form-grid nx-animate-in" style={{ maxWidth: 720, marginBottom: '1rem' }}>
+        <h2 className="nx-panel-title">Google Calendar sync</h2>
+        {state.data.google.connected ? (
+          <p className="nx-panel-muted" style={{ margin: 0 }}>
+            Connected{state.data.google.email ? ` as ${state.data.google.email}` : ''}. New offering
+            sessions sync when you save them. Events also appear on Notio X Calendar.
+          </p>
+        ) : (
+          <p className="nx-panel-muted" style={{ margin: 0 }}>
+            Connect Google Calendar to sync class and 1:1 sessions. You will be redirected to Google
+            to sign in. Authorize this redirect URI on the OAuth client:{' '}
+            <code>{state.data.google.redirectUri}</code>
+          </p>
+        )}
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {!state.data.google.connected && (
+            <button
+              type="button"
+              className="nx-btn nx-btn-primary"
+              disabled={busy || !state.data.google.configured}
+              onClick={async () => {
+                setBusy(true)
+                setMsg(null)
+                try {
+                  const accessToken = (await getAccessToken()) || undefined
+                  const { url } = await startGoogleCalendar({
+                    data: { accessToken, returnPath: '/settings' },
+                  })
+                  window.location.href = url
+                } catch (err) {
+                  setMsg(err instanceof Error ? err.message : 'Could not start Google login')
+                  setBusy(false)
+                }
+              }}
+            >
+              Connect Google Calendar
+            </button>
+          )}
+          {state.data.google.connected && (
+            <button
+              type="button"
+              className="nx-btn nx-btn-ghost"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                setMsg(null)
+                try {
+                  const accessToken = (await getAccessToken()) || undefined
+                  await disconnectGoogleCalendar({ data: { accessToken } })
+                  setMsg('Google Calendar disconnected.')
+                  await state.reload()
+                } catch (err) {
+                  setMsg(err instanceof Error ? err.message : 'Disconnect failed')
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            >
+              Disconnect
+            </button>
+          )}
+        </div>
+        {state.data.google.redirectWarnings?.length ? (
+          <div className="nx-callout">
+            <strong>Redirect URI check</strong>
+            <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
+              {state.data.google.redirectWarnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {state.data.google.authorizedRedirectUris?.length ? (
+          <details>
+            <summary className="nx-panel-muted">All redirect URIs to authorize in Google Cloud</summary>
+            <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
+              {state.data.google.authorizedRedirectUris.map((uri) => (
+                <li key={uri}>
+                  <code>{uri}</code>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        {!state.data.google.configured && (
+          <p className="nx-panel-muted">GOOGLE_CLIENT_ID is not set on the Vercel server yet.</p>
+        )}
+        {state.data.google.configured && !state.data.google.hasSecret && (
+          <p className="nx-panel-muted">
+            GOOGLE_CLIENT_SECRET is missing on Vercel (Production). Add it and redeploy, then connect
+            again.
+          </p>
+        )}
       </section>
 
       <section className="nx-panel nx-animate-in" style={{ maxWidth: 720, marginBottom: '1rem' }}>

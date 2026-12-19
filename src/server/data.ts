@@ -2,7 +2,7 @@ import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { demoStore } from '~/lib/demo-data'
 import { normalizeFrontdeskFeatures } from '~/lib/frontdesk-features'
-import { hasSupabase, missingKeys } from '~/lib/env'
+import { env, hasSupabase, missingKeys } from '~/lib/env'
 import { isHostAllowed } from '~/lib/hostAllowlist'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { normalizeAudience } from '~/lib/audience'
@@ -28,6 +28,11 @@ import {
   loadOwnerPremiumPurchases,
   resolveOwnerFromToken,
 } from '~/server/owner-scope'
+import { DOCUMENTED_REDIRECT_URIS } from '~/lib/google-redirect'
+import {
+  googleCalendarRedirectInfo,
+  googleCalendarRedirectUri,
+} from '~/server/google-calendar'
 
 const tokenInput = z.object({
   accessToken: z.string().min(10).optional(),
@@ -323,6 +328,8 @@ export const getSettings = createServerFn({ method: 'POST' })
       blob.app?.virtual_domain ||
       process.env.APP_HOST ||
       DEFAULT_VIRTUAL_DOMAIN
+    const google = blob.googleCalendar || null
+    const redirectInfo = googleCalendarRedirectInfo()
     return {
       owner: ctx.owner,
       allowedHosts,
@@ -333,6 +340,15 @@ export const getSettings = createServerFn({ method: 'POST' })
       virtualDomain,
       storage: source,
       authenticated: true as const,
+      google: {
+        connected: Boolean(google?.access_token),
+        email: google?.email || null,
+        configured: Boolean(env.googleClientId()),
+        hasSecret: Boolean(env.googleClientSecret()),
+        redirectUri: googleCalendarRedirectUri(),
+        redirectWarnings: redirectInfo.warnings,
+        authorizedRedirectUris: [...DOCUMENTED_REDIRECT_URIS],
+      },
     }
   })
 
