@@ -4,8 +4,10 @@ import { env, hasSupabase } from '~/lib/env'
 import { offeringShareUrl } from '~/lib/offerings'
 import type {
   OwnerOffering,
+  OwnerOfferingPlanLink,
   OwnerOfferingSection,
   OwnerOfferingSession,
+  OwnerPlan,
 } from '~/lib/types'
 import { loadWorkspace, saveWorkspacePatch, splitDoctorNotes } from '~/server/fd-store'
 import {
@@ -31,13 +33,38 @@ function catalogFrom(blob: {
   offerings?: OwnerOffering[]
   offeringSections?: OwnerOfferingSection[]
   offeringSessions?: OwnerOfferingSession[]
+  plans?: OwnerPlan[]
+  offeringPlanLinks?: OwnerOfferingPlanLink[]
 }) {
   return {
     offerings: blob.offerings || [],
     sections: blob.offeringSections || [],
     sessions: blob.offeringSessions || [],
+    plans: blob.plans || [],
+    planLinks: blob.offeringPlanLinks || [],
   }
 }
+
+function isHttpUrl(value: string) {
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/** Empty string clears the field; undefined leaves it as it was. */
+const optionalText = z.string().max(2000).optional()
+
+const planPriceInput = z.object({
+  amount: z.number().finite().nonnegative(),
+  currency: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z]{3}$/, 'Currency must be a 3-letter code such as INR')
+    .transform((c) => c.toUpperCase()),
+})
 
 export const listOfferings = createServerFn({ method: 'POST' })
   .validator(tokenInput)
@@ -71,42 +98,52 @@ export const upsertOffering = createServerFn({ method: 'POST' })
       title: z.string().min(1),
       description: z.string().optional(),
       kind: z.enum(['class', 'session', 'meeting', 'program', 'other']).default('class'),
+      imageUrl: optionalText,
+      isOneToOne: z.boolean().optional(),
+      mode: z.enum(['onsite', 'online']).optional(),
+      place: optionalText,
+      onlineUrl: optionalText,
     }),
   )
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
+    const imageUrl = data.imageUrl?.trim()
+    if (imageUrl && !isHttpUrl(imageUrl)) throw new Error('Image must be an http(s) URL')
     const ctx = await resolveOwnerFromToken(data.accessToken)
     const db = createOwnerSupabase(data.accessToken)
     const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
     const offerings = [...(blob.offerings || [])]
     const now = new Date().toISOString()
+    const idx = data.id ? offerings.findIndex((o) => o.id === data.id) : -1
+    if (data.id && idx < 0) throw new Error('Offering not found')
+    const prior = idx >= 0 ? offerings[idx]! : null
+
+    const pick = (input: string | undefined, current: string | null | undefined) =>
+      input === undefined ? (current ?? null) : input.trim() || null
+    const mode = data.mode ?? prior?.mode ?? 'onsite'
+    const onlineUrl = pick(data.onlineUrl, prior?.online_url)
+    if (mode === 'online' && (!onlineUrl || !isHttpUrl(onlineUrl))) {
+      throw new Error('Online offerings need a valid online URL (http or https)')
+    }
+    if (onlineUrl && !isHttpUrl(onlineUrl)) throw new Error('Online URL must be an http(s) URL')
+
+    const fields = {
+      title: data.title.trim(),
+      description: data.description?.trim() || null,
+      kind: data.kind,
+      image_url: pick(data.imageUrl, prior?.image_url),
+      is_one_to_one: data.isOneToOne ?? prior?.is_one_to_one ?? false,
+      mode,
+      place: pick(data.place, prior?.place),
+      online_url: onlineUrl,
+      updated_at: now,
+    }
     let offering: OwnerOffering
-    if (data.id) {
-      const idx = offerings.findIndex((o) => o.id === data.id)
-      if (idx < 0) throw new Error('Offering not found')
-      offering = {
-        ...offerings[idx]!,
-        title: data.title.trim(),
-        description: data.description?.trim() || null,
-        kind: data.kind,
-        updated_at: now,
-      }
+    if (prior) {
+      offering = { ...prior, ...fields }
       offerings[idx] = offering
     } else {
-      offering = {
-        id: crypto.randomUUID(),
-        owner_id: ctx.doctor.id,
-        title: data.title.trim(),
-        description: data.description?.trim() || null,
-        kind: data.kind,
-        image_url: null,
-        is_one_to_one: false,
-        mode: 'onsite',
-        place: null,
-        online_url: null,
-        created_at: now,
-        updated_at: now,
-      }
+      offering = { id: crypto.randomUUID(), owner_id: ctx.doctor.id, ...fields, created_at: now }
       offerings.unshift(offering)
     }
     await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { offerings })
@@ -124,7 +161,110 @@ export const deleteOffering = createServerFn({ method: 'POST' })
       offerings: (blob.offerings || []).filter((o) => o.id !== data.id),
       offeringSections: (blob.offeringSections || []).filter((s) => s.offering_id !== data.id),
       offeringSessions: (blob.offeringSessions || []).filter((s) => s.offering_id !== data.id),
+      offeringPlanLinks: (blob.offeringPlanLinks || []).filter((l) => l.offering_id !== data.id),
     })
+    return { ok: true as const }
+  })
+
+export const listPlans = createServerFn({ method: 'POST' })
+  .validator(tokenInput)
+  .handler(async ({ data }) => {
+    if (!data.accessToken) throw new Error('Sign in required')
+    const ctx = await resolveOwnerFromToken(data.accessToken)
+    const db = createOwnerSupabase(data.accessToken)
+    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    return { plans: blob.plans || [], links: blob.offeringPlanLinks || [] }
+  })
+
+export const upsertPlan = createServerFn({ method: 'POST' })
+  .validator(
+    tokenInput.extend({
+      id: z.string().optional(),
+      name: z.string().trim().min(1, 'Plan name is required').max(200),
+      price: planPriceInput,
+    }),
+  )
+  .handler(async ({ data }) => {
+    if (!data.accessToken) throw new Error('Sign in required')
+    const ctx = await resolveOwnerFromToken(data.accessToken)
+    const db = createOwnerSupabase(data.accessToken)
+    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    const plans = [...(blob.plans || [])]
+    const now = new Date().toISOString()
+    let plan: OwnerPlan
+    if (data.id) {
+      const idx = plans.findIndex((p) => p.id === data.id)
+      if (idx < 0) throw new Error('Plan not found')
+      plan = { ...plans[idx]!, name: data.name, price: data.price, updated_at: now }
+      plans[idx] = plan
+    } else {
+      plan = {
+        id: crypto.randomUUID(),
+        owner_id: ctx.doctor.id,
+        name: data.name,
+        price: data.price,
+        created_at: now,
+        updated_at: now,
+      }
+      plans.push(plan)
+    }
+    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { plans })
+    return { plan }
+  })
+
+export const deletePlan = createServerFn({ method: 'POST' })
+  .validator(tokenInput.extend({ id: z.string().min(1) }))
+  .handler(async ({ data }) => {
+    if (!data.accessToken) throw new Error('Sign in required')
+    const ctx = await resolveOwnerFromToken(data.accessToken)
+    const db = createOwnerSupabase(data.accessToken)
+    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
+      plans: (blob.plans || []).filter((p) => p.id !== data.id),
+      offeringPlanLinks: (blob.offeringPlanLinks || []).filter((l) => l.plan_id !== data.id),
+    })
+    return { ok: true as const }
+  })
+
+const planLinkInput = tokenInput.extend({
+  offeringId: z.string().min(1),
+  planId: z.string().min(1),
+})
+
+export const linkPlanToOffering = createServerFn({ method: 'POST' })
+  .validator(planLinkInput)
+  .handler(async ({ data }) => {
+    if (!data.accessToken) throw new Error('Sign in required')
+    const ctx = await resolveOwnerFromToken(data.accessToken)
+    const db = createOwnerSupabase(data.accessToken)
+    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    if (!(blob.offerings || []).some((o) => o.id === data.offeringId)) throw new Error('Offering not found')
+    if (!(blob.plans || []).some((p) => p.id === data.planId)) throw new Error('Plan not found')
+    const links = [...(blob.offeringPlanLinks || [])]
+    const existing = links.find((l) => l.offering_id === data.offeringId && l.plan_id === data.planId)
+    if (existing) return { link: existing }
+    const link: OwnerOfferingPlanLink = {
+      offering_id: data.offeringId,
+      plan_id: data.planId,
+      created_at: new Date().toISOString(),
+    }
+    links.push(link)
+    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { offeringPlanLinks: links })
+    return { link }
+  })
+
+export const unlinkPlanFromOffering = createServerFn({ method: 'POST' })
+  .validator(planLinkInput)
+  .handler(async ({ data }) => {
+    if (!data.accessToken) throw new Error('Sign in required')
+    const ctx = await resolveOwnerFromToken(data.accessToken)
+    const db = createOwnerSupabase(data.accessToken)
+    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    const links = blob.offeringPlanLinks || []
+    const next = links.filter((l) => !(l.offering_id === data.offeringId && l.plan_id === data.planId))
+    if (next.length !== links.length) {
+      await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { offeringPlanLinks: next })
+    }
     return { ok: true as const }
   })
 
