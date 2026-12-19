@@ -1,14 +1,15 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
-import { useCallback, useRef, useState } from 'react'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
 import { FeatureGate } from '~/components/FeatureGate'
-import { OfferingCreatePanel } from '~/components/offerings/create-panel'
+import { KIND_LABELS, OfferingCreatePanel, TERM_LABELS } from '~/components/offerings/create-panel'
 import { PlansPanel } from '~/components/offerings/plans-panel'
+import type { OfferingQuickAction } from '~/components/QuickActions'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { audienceLabels } from '~/lib/audience'
 import { formatPlanPrice } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
-import type { OwnerOffering } from '~/lib/types'
+import type { OwnerOffering, OwnerPlan } from '~/lib/types'
 import {
   deleteOffering,
   deleteSection,
@@ -20,7 +21,11 @@ import {
   upsertSession,
 } from '~/server/catalog'
 
+const QUICK_ACTIONS: OfferingQuickAction[] = ['create-offering', 'create-plan', 'plans']
+
 export const Route = createFileRoute('/offerings')({
+  validateSearch: (search: Record<string, unknown>): { do?: OfferingQuickAction } =>
+    QUICK_ACTIONS.includes(search.do as OfferingQuickAction) ? { do: search.do as OfferingQuickAction } : {},
   component: () => (
     <FeatureGate feature="offerings">
       <OfferingsPage />
@@ -48,14 +53,57 @@ function OfferingsPage() {
   const [activeSection, setActiveSection] = useState<string>('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const [plansOpen, setPlansOpen] = useState(false)
+  const [planFocusKey, setPlanFocusKey] = useState(0)
+  const detailRef = useRef<HTMLElement>(null)
+  const topRef = useRef<HTMLDivElement>(null)
+  const { do: quickAction } = Route.useSearch()
+  const navigate = useNavigate()
 
   const people = audienceLabels(undefined)
 
   function openPanel(target: 'new' | OwnerOffering) {
     setPanel(target === 'new' ? 'new' : target.id)
     setPanelKey((k) => k + 1)
+    setPlansOpen(false)
     setMsg(null)
+    window.requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
+
+  function openPlans(focusNew: boolean) {
+    setPlansOpen(true)
+    if (focusNew) setPlanFocusKey((k) => k + 1)
+  }
+
+  useEffect(() => {
+    if (!quickAction) return
+    if (quickAction === 'create-offering') openPanel('new')
+    else if (panel) {
+      // The create wizard already shows plans beside it.
+      if (quickAction === 'create-plan') setPlanFocusKey((k) => k + 1)
+    } else openPlans(quickAction === 'create-plan')
+    void navigate({ to: '/offerings', search: {}, replace: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quickAction])
+
+  useEffect(() => {
+    if (!planFocusKey) return
+    const t = window.setTimeout(() => {
+      const input = document.getElementById('planPanelName') as HTMLInputElement | null
+      input?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      input?.focus({ preventScroll: true })
+    }, 60)
+    return () => window.clearTimeout(t)
+  }, [planFocusKey])
+
+  useEffect(() => {
+    if (!plansOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPlansOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [plansOpen])
 
   async function runDetail(action: () => Promise<unknown>, fallback: string) {
     setBusy(true)
@@ -105,23 +153,29 @@ function OfferingsPage() {
   const unattachedPlans = plans.filter((p) => !currentPlans.some((c) => c.id === p.id))
   const editing = panel && panel !== 'new' ? offerings.find((o) => o.id === panel) || null : null
 
+  const plansPanel = (
+    <PlansPanel plans={plans} links={planLinks} offerings={offerings} onChanged={state.reload} onMessage={setMsg} />
+  )
+
   return (
     <AppShell peopleLabel={people.titlePlural}>
       <header className="nx-page-header nx-animate-in">
         <div>
           <h1 className="font-display">Offerings</h1>
           <p>
-            Classes, programs, meetings, and sessions. Each offering has a share link you can attach
-            in Email.
+            Classes, programs, meetings, and sessions, shown the way your website shows them. Each
+            offering has a share link you can attach in Email.
           </p>
         </div>
         <div className="nx-page-actions">
-          <Link to="/calendar" className="nx-btn nx-btn-ghost">
-            Calendar
-          </Link>
-          <Link to="/email/studio" className="nx-btn nx-btn-ghost">
-            Attach in mail
-          </Link>
+          <button
+            type="button"
+            className="nx-btn nx-btn-ghost"
+            aria-pressed={plansOpen}
+            onClick={() => (panel ? setPlanFocusKey((k) => k + 1) : setPlansOpen((v) => !v))}
+          >
+            Plans <span className="nx-off-count">{plans.length}</span>
+          </button>
           <button type="button" className="nx-btn nx-btn-primary" onClick={() => openPanel('new')}>
             New offering
           </button>
@@ -129,9 +183,9 @@ function OfferingsPage() {
       </header>
       {msg && <p className="nx-panel-muted">{msg}</p>}
 
-      <div className="nx-split">
-        <div style={{ display: 'grid', gap: '1rem', alignContent: 'start' }}>
-          {panel && (
+      <div ref={topRef} className="nx-off-top">
+        {panel && (
+          <div className="nx-off-create">
             <OfferingCreatePanel
               key={panelKey}
               editing={editing}
@@ -146,96 +200,71 @@ function OfferingsPage() {
                 await state.reload()
               }}
             />
-          )}
-          {!panel && (
-            <PlansPanel
-              plans={plans}
-              links={planLinks}
-              offerings={offerings}
-              onChanged={state.reload}
-              onMessage={setMsg}
-            />
-          )}
-        </div>
-
-        <div className="nx-panel nx-animate-in-delay" style={{ alignSelf: 'start' }}>
-          <h2 className="nx-panel-title">Your offerings</h2>
-          {offerings.length === 0 ? (
-            <p className="nx-panel-muted">
-              None yet. Use <strong>New offering</strong> to create a class or meeting.
-            </p>
-          ) : (
-            <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: '0.75rem' }}>
-              {offerings.map((o) => {
-                const attached = plansFor(o.id)
-                return (
-                  <li key={o.id} style={{ display: 'flex', gap: '0.65rem', alignItems: 'flex-start' }}>
-                    {o.image_url ? (
-                      <img
-                        src={o.image_url}
-                        alt=""
-                        style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: '0.35rem', flex: 'none' }}
-                      />
-                    ) : (
-                      <span
-                        aria-hidden
-                        style={{ width: 48, height: 48, borderRadius: '0.35rem', background: '#eef2f6', flex: 'none' }}
-                      />
-                    )}
-                    <div style={{ display: 'grid', gap: '0.3rem', minWidth: 0 }}>
-                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          className="nx-btn nx-btn-ghost"
-                          aria-pressed={o.id === currentId}
-                          onClick={() => setActiveOffering(o.id)}
-                        >
-                          {o.title}
-                        </button>
-                        {o.offering_code && (
-                          <span className="nx-badge" style={{ textTransform: 'none' }}>
-                            {o.offering_code}
-                          </span>
-                        )}
-                        <span className="nx-badge">{o.kind}</span>
-                        <span className="nx-badge">{o.mode === 'online' ? 'Online' : 'Onsite'}</span>
-                        {o.is_one_to_one && <span className="nx-badge nx-badge-active">1:1</span>}
-                        <span className="nx-badge">
-                          {attached.length} plan{attached.length === 1 ? '' : 's'}
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                        <button type="button" className="nx-btn nx-btn-ghost" onClick={() => openPanel(o)}>
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="nx-btn nx-btn-ghost"
-                          disabled={busy}
-                          onClick={() => {
-                            if (!confirm(`Remove “${o.title}”? Its plans stay in your Plans list.`)) return
-                            void runDetail(async () => {
-                              const accessToken = (await getAccessToken()) || undefined
-                              await deleteOffering({ data: { accessToken, id: o.id } })
-                              if (activeOffering === o.id) setActiveOffering(null)
-                              if (panel === o.id) setPanel(null)
-                            }, 'Delete failed')
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </div>
+            <div className="nx-off-create-plans">{plansPanel}</div>
+          </div>
+        )}
       </div>
 
+      <section className="nx-off-section nx-animate-in-delay" aria-label="Your offerings">
+        <div className="nx-off-section-head">
+          <h2 className="nx-panel-title" style={{ margin: 0 }}>
+            Your offerings
+          </h2>
+          <span className="nx-panel-muted" style={{ margin: 0 }}>
+            {offerings.length} offering{offerings.length === 1 ? '' : 's'} · {plans.length} plan
+            {plans.length === 1 ? '' : 's'}
+          </span>
+        </div>
+        <ul className="nx-off-grid">
+          {offerings.map((o) => (
+            <OfferingCard
+              key={o.id}
+              offering={o}
+              plans={plansFor(o.id)}
+              selected={o.id === currentId}
+              busy={busy}
+              onManage={() => {
+                setActiveOffering(o.id)
+                window.requestAnimationFrame(() =>
+                  detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                )
+              }}
+              onEdit={() => openPanel(o)}
+              onRemove={() => {
+                if (!confirm(`Remove “${o.title}”? Its plans stay in your Plans list.`)) return
+                void runDetail(async () => {
+                  const accessToken = (await getAccessToken()) || undefined
+                  await deleteOffering({ data: { accessToken, id: o.id } })
+                  if (activeOffering === o.id) setActiveOffering(null)
+                  if (panel === o.id) setPanel(null)
+                }, 'Delete failed')
+              }}
+            />
+          ))}
+          <li>
+            <button type="button" className="nx-off-card nx-off-card-add" onClick={() => openPanel('new')}>
+              <span aria-hidden>+</span>
+              <strong>New offering</strong>
+              <small>Images, title, description, prices and plans, one step at a time.</small>
+            </button>
+          </li>
+        </ul>
+      </section>
+
+      {plansOpen && !panel && (
+        <aside className="nx-off-drawer" aria-label="Plans drawer">
+          <div className="nx-off-drawer-head">
+            <strong>Plans</strong>
+            <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setPlansOpen(false)}>
+              Close
+            </button>
+          </div>
+          {plansPanel}
+        </aside>
+      )}
+
       {current && (
-        <section className="nx-panel nx-animate-in" style={{ marginTop: '1rem' }}>
+        <section ref={detailRef} className="nx-panel nx-animate-in nx-off-detail" aria-label="Offering details">
           <h2 className="nx-panel-title">{current.title}</h2>
           <p className="nx-panel-muted">
             {current.mode === 'online' ? (
@@ -453,5 +482,73 @@ function OfferingsPage() {
         </section>
       )}
     </AppShell>
+  )
+}
+
+function OfferingCard(props: {
+  offering: OwnerOffering
+  plans: OwnerPlan[]
+  selected: boolean
+  busy: boolean
+  onManage: () => void
+  onEdit: () => void
+  onRemove: () => void
+}) {
+  const o = props.offering
+  const cheapest = props.plans.reduce<OwnerPlan | null>(
+    (min, p) => (!min || p.price.amount < min.price.amount ? p : min),
+    null,
+  )
+  const format = [o.is_one_to_one ? '1:1' : KIND_LABELS[o.kind], o.mode === 'online' ? 'Online' : 'In person']
+  const where = o.mode === 'online' ? 'Online' : o.place || 'Onsite'
+  return (
+    <li className={`nx-off-card${props.selected ? ' nx-off-card-on' : ''}`}>
+      <button type="button" className="nx-off-card-media" onClick={props.onManage} aria-label={`Manage ${o.title}`}>
+        {o.image_url ? (
+          <img src={o.image_url} alt="" loading="lazy" />
+        ) : (
+          <span className="nx-off-card-ph">{o.title}</span>
+        )}
+        {o.gallery_urls.length > 0 && <span className="nx-off-card-photos">+{o.gallery_urls.length} photos</span>}
+      </button>
+      <div className="nx-off-card-body">
+        <div className="nx-off-card-tags">
+          <span className="nx-off-tag">{format.join(' · ')}</span>
+          {o.offering_code && <span className="nx-off-code">{o.offering_code}</span>}
+        </div>
+        <h3>{o.title}</h3>
+        {o.description && <p className="nx-off-card-desc">{o.description}</p>}
+        <p className="nx-off-card-meta">
+          {where}
+          {o.term ? ` · ${TERM_LABELS[o.term]}` : ''}
+        </p>
+        <div className="nx-off-card-foot">
+          <div>
+            <strong>{cheapest ? `From ${formatPlanPrice(cheapest.price)}` : 'No plans yet'}</strong>
+            <small>
+              {props.plans.length} plan{props.plans.length === 1 ? '' : 's'}
+            </small>
+          </div>
+          <div className="nx-off-card-actions">
+            <button type="button" className="nx-off-link" onClick={props.onEdit}>
+              Edit
+            </button>
+            <button type="button" className="nx-off-link" onClick={props.onManage}>
+              Manage →
+            </button>
+          </div>
+        </div>
+        <button
+          type="button"
+          className="nx-off-remove"
+          disabled={props.busy}
+          onClick={props.onRemove}
+          aria-label={`Remove ${o.title}`}
+          title="Remove offering"
+        >
+          ×
+        </button>
+      </div>
+    </li>
   )
 }

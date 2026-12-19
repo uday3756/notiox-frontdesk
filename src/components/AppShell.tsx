@@ -1,6 +1,7 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
+import { QuickActions } from '~/components/QuickActions'
 import { audienceLabels } from '~/lib/audience'
 import type { FrontdeskFeatureKey } from '~/lib/frontdesk-features'
 import { getAccessToken, signOutOwner } from '~/lib/session'
@@ -97,6 +98,8 @@ export function AppShell({
       </header>
 
       <main className="nx-main">{children}</main>
+
+      <QuickActions />
 
       <nav className="nx-tabbar" aria-label="Primary">
         {BASE_TABS.map((tab) => {
