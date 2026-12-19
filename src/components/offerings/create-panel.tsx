@@ -47,12 +47,12 @@ const STEP_PROMPTS: Record<Step, { question: string; hint: string }> = {
 
 const MAX_GALLERY = 5
 
-const TERM_LABELS: Record<OfferingTerm, string> = {
+export const TERM_LABELS: Record<OfferingTerm, string> = {
   monthly: 'Monthly recurring',
   fixed: 'Fixed term',
 }
 
-const KIND_LABELS: Record<OfferingKind, string> = {
+export const KIND_LABELS: Record<OfferingKind, string> = {
   class: 'Class',
   program: 'Program',
   meeting: 'Meeting',
