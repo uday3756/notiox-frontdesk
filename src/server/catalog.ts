@@ -10,7 +10,7 @@ import type {
   OwnerOfferingSession,
   OwnerPlan,
 } from '~/lib/types'
-import { loadWorkspace, saveWorkspacePatch, splitDoctorNotes } from '~/server/fd-store'
+import { loadWorkspace, MAX_GALLERY, saveWorkspacePatch, splitDoctorNotes } from '~/server/fd-store'
 import {
   decodeGoogleOAuthState,
   encodeGoogleOAuthState,
@@ -94,6 +94,7 @@ export const upsertOffering = createServerFn({ method: 'POST' })
       description: z.string().optional(),
       kind: z.enum(['class', 'session', 'meeting', 'program', 'other']).default('class'),
       imageUrl: optionalText,
+      galleryUrls: z.array(z.string().max(2000)).max(MAX_GALLERY).optional(),
       isOneToOne: z.boolean().optional(),
       mode: z.enum(['onsite', 'online']).optional(),
       place: optionalText,
@@ -108,6 +109,8 @@ export const upsertOffering = createServerFn({ method: 'POST' })
     if (!data.accessToken) throw new Error('Sign in required')
     const imageUrl = data.imageUrl?.trim()
     if (imageUrl && !isHttpUrl(imageUrl)) throw new Error('Image must be an http(s) URL')
+    const galleryUrls = data.galleryUrls?.map((u) => u.trim()).filter(Boolean)
+    if (galleryUrls?.some((u) => !isHttpUrl(u))) throw new Error('Images must be http(s) URLs')
     const ctx = await resolveOwnerFromToken(data.accessToken)
     const db = createOwnerSupabase(data.accessToken)
     const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
@@ -145,6 +148,7 @@ export const upsertOffering = createServerFn({ method: 'POST' })
       description: data.description?.trim() || null,
       kind: data.kind,
       image_url: pick(data.imageUrl, prior?.image_url),
+      gallery_urls: galleryUrls ?? prior?.gallery_urls ?? [],
       is_one_to_one: data.isOneToOne ?? prior?.is_one_to_one ?? false,
       mode,
       place: pick(data.place, prior?.place),

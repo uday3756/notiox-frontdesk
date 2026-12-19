@@ -75,6 +75,8 @@ export interface OwnerTopic {
   title: string
   description: string | null
   created_at: string
+  /** Offering this subject's assignments belong to, if any. */
+  offering_id?: string | null
 }
 
 export interface OwnerTask {
@@ -158,6 +160,8 @@ export interface OwnerOffering {
   description: string | null
   kind: OfferingKind
   image_url: string | null
+  /** Extra images shown after the cover image. */
+  gallery_urls: string[]
   /** Independent of `kind`: any kind of offering can be run one client at a time. */
   is_one_to_one: boolean
   mode: OfferingMode

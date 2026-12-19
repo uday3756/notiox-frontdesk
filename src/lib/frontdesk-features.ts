@@ -19,7 +19,7 @@ export type FrontdeskFeatures = Record<FrontdeskFeatureKey, boolean>
 export const FEATURE_LABELS: Record<FrontdeskFeatureKey, string> = {
   dashboard: 'Dashboard',
   clients: 'Clients',
-  tasks: 'Tasks',
+  tasks: 'Assignments',
   codes: 'Codes',
   email: 'Email',
   offerings: 'Offerings',

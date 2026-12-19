@@ -91,7 +91,7 @@ function ClientDetailPage() {
         </div>
         <div className="nx-page-actions">
           <Link to="/tasks" className="nx-btn nx-btn-primary">
-            Assign task
+            New assignment
           </Link>
         </div>
       </header>

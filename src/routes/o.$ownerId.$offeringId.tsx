@@ -79,6 +79,19 @@ function PublicOfferingPage() {
           style={{ width: '100%', maxHeight: 320, objectFit: 'cover', borderRadius: '0.6rem', marginBottom: '1rem' }}
         />
       )}
+      {(offering.gallery_urls?.length ?? 0) > 0 && (
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
+          {offering.gallery_urls.map((url) => (
+            <a key={url} href={url} target="_blank" rel="noreferrer">
+              <img
+                src={url}
+                alt=""
+                style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: '0.4rem' }}
+              />
+            </a>
+          ))}
+        </div>
+      )}
       <p style={{ color: 'var(--nx-muted)' }}>{data.hostName}</p>
       <h1 className="font-display">{offering.title}</h1>
       {offering.description && <p>{offering.description}</p>}

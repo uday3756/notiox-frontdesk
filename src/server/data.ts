@@ -7,13 +7,16 @@ import { isHostAllowed } from '~/lib/hostAllowlist'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { normalizeAudience } from '~/lib/audience'
 import { buildProgressBoard } from '~/lib/task-progress'
+import { offeringIdForTopic, withTopicOfferings } from '~/lib/assignments'
 import {
   DEFAULT_VIRTUAL_DOMAIN,
   insertTaskWithAssignments,
   insertTopic,
   loadWorkspace,
   newApiKey,
+  readDoctorNotes,
   saveAudienceConfig,
+  saveWorkspacePatch,
   saveSmtpConfig,
   splitDoctorNotes,
   updateAssignmentStatus,
@@ -228,14 +231,22 @@ export const listTasks = createServerFn({ method: 'POST' })
     const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken)
     const db = createOwnerSupabase(data.accessToken)
     const { blob, source } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    const offerings = (blob.offerings || []).map((o) => ({
+      id: o.id,
+      title: o.title,
+      kind: o.kind,
+      image_url: o.image_url,
+    }))
+    const topics = withTopicOfferings(blob.topics, offerings, blob.topicOfferings)
     const progress = buildProgressBoard({
       assignments: blob.assignments,
       tasks: blob.tasks,
-      topics: blob.topics,
+      topics,
       clients,
     })
     return {
-      topics: blob.topics,
+      offerings,
+      topics,
       tasks: blob.tasks,
       assignments: blob.assignments,
       clients,
@@ -271,24 +282,21 @@ export const updateAssignment = createServerFn({ method: 'POST' })
     })
   })
 
-export const createTopic = createServerFn({ method: 'POST' })
-  .validator(tokenInput.extend({ title: z.string().min(1), description: z.string().optional() }))
-  .handler(async ({ data }) => {
-    if (!data.accessToken) throw new Error('Sign in required')
-    if (!hasSupabase()) throw new Error('Supabase is not configured')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    return insertTopic(db, ctx.doctor.id, ctx.doctor.notes, data.title, data.description)
-  })
-
 export const createTask = createServerFn({ method: 'POST' })
   .validator(
     tokenInput.extend({
       title: z.string().min(1),
       description: z.string().optional(),
       priority: z.enum(['low', 'medium', 'high']).default('medium'),
-      dueAt: z.string().optional(),
+      dueAt: z
+        .string()
+        .refine((v) => !Number.isNaN(Date.parse(v)), 'Due date is not a valid date')
+        .optional(),
       topicId: z.string().optional(),
+      /** Files the task under this offering's subject, creating the subject if needed. */
+      offeringId: z.string().optional(),
+      /** Creates a new subject with this name and files the task under it. */
+      newTopicTitle: z.string().max(200).optional(),
       clientIds: z.array(z.string()).default([]),
     }),
   )
@@ -301,14 +309,52 @@ export const createTask = createServerFn({ method: 'POST' })
     const allowed = new Set(myClients.map((c) => c.id))
     const clientIds = data.clientIds.filter((id) => allowed.has(id))
     const db = createOwnerSupabase(data.accessToken)
-    return insertTaskWithAssignments(db, ownerId, ctx.doctor.notes, {
+
+    let notes = ctx.doctor.notes
+    let topicId = data.topicId || undefined
+    let offeringTitle: string | null = null
+    if (data.offeringId) {
+      const { blob } = await loadWorkspace(db, ownerId, notes)
+      const offerings = blob.offerings || []
+      const offering = offerings.find((o) => o.id === data.offeringId)
+      if (!offering) throw new Error('Offering not found')
+      offeringTitle = offering.title
+      const existing = blob.topics.find(
+        (t) => offeringIdForTopic(t, offerings, blob.topicOfferings) === offering.id,
+      )
+      if (existing) {
+        topicId = existing.id
+      } else {
+        const { topic } = await insertTopic(
+          db,
+          ownerId,
+          notes,
+          offering.title,
+          `Assignments for ${offering.title}`,
+        )
+        topicId = topic.id
+        notes = await readDoctorNotes(ownerId, notes)
+        const links = splitDoctorNotes(notes).blob.topicOfferings || {}
+        await saveWorkspacePatch(db, ownerId, notes, {
+          topicOfferings: { ...links, [topic.id]: offering.id },
+        })
+        notes = await readDoctorNotes(ownerId, notes)
+      }
+    } else if (data.newTopicTitle?.trim()) {
+      const { topic } = await insertTopic(db, ownerId, notes, data.newTopicTitle.trim())
+      topicId = topic.id
+      notes = await readDoctorNotes(ownerId, notes)
+    }
+
+    const result = await insertTaskWithAssignments(db, ownerId, notes, {
       title: data.title,
       description: data.description,
       priority: data.priority,
-      topicId: data.topicId,
-      dueAt: data.dueAt,
+      topicId,
+      dueAt: data.dueAt ? new Date(data.dueAt).toISOString() : undefined,
       clientIds,
     })
+    return { ...result, offeringTitle }
   })
 
 export const getSettings = createServerFn({ method: 'POST' })
