@@ -260,6 +260,14 @@ code {
 .nx-wizard {
   display: grid;
   gap: 0.9rem;
+  align-self: start;
+  align-content: start;
+}
+
+.nx-filters-inline > .nx-select {
+  width: auto;
+  min-width: 150px;
+  flex: 0 1 auto;
 }
 
 .nx-wizard-head {

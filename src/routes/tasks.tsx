@@ -223,7 +223,7 @@ function TasksPage() {
             </div>
           </div>
 
-          <div className="nx-filters">
+          <div className="nx-filters nx-filters-inline">
             <input
               className="nx-input nx-search"
               type="search"
@@ -498,7 +498,10 @@ function AssignWizard(props: {
   const bodyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    bodyRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus()
+    if (done) bodyRef.current?.parentElement?.scrollIntoView({ block: 'nearest' })
+    bodyRef.current?.parentElement
+      ?.querySelector<HTMLElement>('[data-autofocus]')
+      ?.focus({ preventScroll: Boolean(done) })
   }, [step, done])
 
   const assignable = clients.filter((c) => c.status !== 'inactive')
