@@ -73,12 +73,14 @@ export function SelectField<T extends string>({
   options,
   onChange,
   hint,
+  disabled = false,
 }: {
   label: string
   value: T
   options: { value: T; label: string }[]
   onChange: (value: T) => void
   hint?: string
+  disabled?: boolean
 }) {
   const id = useId()
   return (
@@ -90,6 +92,7 @@ export function SelectField<T extends string>({
         id={id}
         className="nx-select"
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value as T)}
       >
         {options.map((option) => (

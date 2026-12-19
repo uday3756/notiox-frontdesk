@@ -4,6 +4,7 @@ import {
   LinkTargetField,
   MediaField,
   SelectField,
+  ThreeCol,
   TwoCol,
   linesToList,
 } from '~/components/storefront/fields'
@@ -568,17 +569,41 @@ function SectionFields({
               ]}
               onChange={(layout) => set({ layout } as Partial<Section>)}
             />
-            <SelectField
-              label="Columns"
-              value={String(section.columns ?? 3)}
-              options={[
-                { value: '1', label: '1' },
-                { value: '2', label: '2' },
-                { value: '3', label: '3' },
-              ]}
-              onChange={(value) => set({ columns: Number(value) as 1 | 2 | 3 } as Partial<Section>)}
-            />
           </TwoCol>
+          {(section.layout || 'grid') === 'grid' ? (
+            <div>
+              <ThreeCol>
+                <SelectField
+                  label="Desktop columns"
+                  value={String(section.columns ?? 3)}
+                  options={[
+                    { value: '1', label: '1' },
+                    { value: '2', label: '2' },
+                    { value: '3', label: '3' },
+                  ]}
+                  onChange={(value) => set({ columns: Number(value) as 1 | 2 | 3 } as Partial<Section>)}
+                />
+                <SelectField
+                  label="Tablet columns"
+                  value="1"
+                  options={[{ value: '1', label: '1' }]}
+                  onChange={() => undefined}
+                  disabled
+                />
+                <SelectField
+                  label="Mobile columns"
+                  value="1"
+                  options={[{ value: '1', label: '1' }]}
+                  onChange={() => undefined}
+                  disabled
+                />
+              </ThreeCol>
+              <p className="nx-store-hint">
+                Tablet and mobile always show one card per row. Each card opens the offering's
+                detail page.
+              </p>
+            </div>
+          ) : null}
           <CheckField
             label="Show prices"
             checked={section.showPrice !== false}

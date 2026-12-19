@@ -24,6 +24,7 @@ import {
   sandboxUrl,
 } from '~/server/notio-teams'
 import { DEFAULT_VIRTUAL_DOMAIN, loadWorkspace, saveWorkspacePatch } from '~/server/fd-store'
+import type { FrontdeskPlanCatalog } from '~/lib/site-config'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 import { STOREFRONT_CNAME_TARGET } from '~/server/storefront-domains'
 
@@ -34,6 +35,17 @@ const tokenInput = z.object({
 const siteInput = tokenInput.extend({
   site: z.unknown().optional(),
 })
+
+/** Plans and their offering links, once the workspace carries them. */
+function planCatalog(blob: object): FrontdeskPlanCatalog {
+  const raw = blob as { plans?: unknown; offeringPlanLinks?: unknown }
+  return {
+    plans: Array.isArray(raw.plans) ? (raw.plans as FrontdeskPlanCatalog['plans']) : [],
+    offeringPlanLinks: Array.isArray(raw.offeringPlanLinks)
+      ? (raw.offeringPlanLinks as FrontdeskPlanCatalog['offeringPlanLinks'])
+      : [],
+  }
+}
 
 function businessNameFor(doctor: {
   clinic_organization: string | null
@@ -161,7 +173,7 @@ export const getStorefront = createServerFn({ method: 'POST' })
       : defaultSiteConfig(siteOptions)
 
     const offerings = blob.offerings || []
-    const merged = mergeFrontdeskOfferings(base, offerings, businessName)
+    const merged = mergeFrontdeskOfferings(base, offerings, businessName, planCatalog(blob))
 
     let synced = false
     let syncError: string | null = null
@@ -238,7 +250,7 @@ export const saveStorefrontDraft = createServerFn({ method: 'POST' })
       contactEmail: email,
       timezone: ctx.doctor.timezone || undefined,
     })
-    const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName)
+    const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName, planCatalog(blob))
 
     const written = await writeDraft(slug, site)
     if (!written.ok) throw new Error(written.error)
@@ -281,7 +293,7 @@ export const publishStorefront = createServerFn({ method: 'POST' })
       contactEmail: email,
       timezone: ctx.doctor.timezone || undefined,
     })
-    const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName)
+    const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName, planCatalog(blob))
 
     const written = await writeDraft(slug, site)
     if (!written.ok) {
