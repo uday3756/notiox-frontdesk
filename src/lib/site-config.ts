@@ -1307,6 +1307,11 @@ export type FrontdeskOfferingSource = OwnerOffering & {
   is_one_to_one?: boolean
   mode?: 'onsite' | 'online'
   place?: string | null
+  offering_code?: string | null
+  /** YYYY-MM-DD */
+  starts_on?: string | null
+  ends_on?: string | null
+  term?: 'monthly' | 'fixed' | null
 }
 
 export interface FrontdeskPlanCatalog {
@@ -1345,8 +1350,8 @@ function placeFor(offering: FrontdeskOfferingSource): string | undefined {
  * re-sync by id, so builder edits are never reverted by opening the module.
  */
 /**
- * Image, place and plans follow Front Desk. Code, dates and term have no Front
- * Desk field yet, so a value already in the storefront draft is kept.
+ * Image, place and plans follow Front Desk. Code, dates and term follow Front
+ * Desk when set there; when Front Desk has none, the storefront draft's value is kept.
  */
 function detailFields(
   offering: FrontdeskOfferingSource,
@@ -1356,14 +1361,18 @@ function detailFields(
   const image = offering.image_url?.trim()
   const place = placeFor(offering)
   const plans = plansFor(offering.id, catalog)
+  const code = offering.offering_code?.trim() || prior?.code
+  const startsOn = isoDate(offering.starts_on) ?? prior?.startsOn
+  const endsOn = isoDate(offering.ends_on) ?? prior?.endsOn
+  const term = optionalOneOf(offering.term, ['monthly', 'fixed'] as const) ?? prior?.term
   return {
     ...(image ? { images: [{ url: image, alt: offering.title.trim() }] } : {}),
     ...(place ? { place } : {}),
     ...(plans.length ? { plans } : {}),
-    ...(prior?.code ? { code: prior.code } : {}),
-    ...(prior?.startsOn ? { startsOn: prior.startsOn } : {}),
-    ...(prior?.endsOn ? { endsOn: prior.endsOn } : {}),
-    ...(prior?.term ? { term: prior.term } : {}),
+    ...(code ? { code } : {}),
+    ...(startsOn ? { startsOn } : {}),
+    ...(endsOn ? { endsOn } : {}),
+    ...(term ? { term } : {}),
   }
 }
 
