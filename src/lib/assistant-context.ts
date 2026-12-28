@@ -192,6 +192,23 @@ export function practiceDataset(data: PracticeData, opts: { now?: Date; timeZone
       .join('\n'),
   )
 
+  const overdue = board.rows.filter((r) => r.overdue)
+  const overdueByClient = new Map<string, string[]>()
+  for (const r of overdue) {
+    const list = overdueByClient.get(r.clientName) || []
+    list.push(`${clip(r.taskTitle, 50)}${r.dueAt ? ` (was due ${day(r.dueAt)})` : ''}`)
+    overdueByClient.set(r.clientName, list)
+  }
+  sections.push(
+    [
+      `OVERDUE: ${overdue.length} open assignments past their due date. Only these are overdue.`,
+      ...[...overdueByClient].map(([name, items]) => `${name}: ${items.join('; ')}`),
+      overdue.length ? null : '(nobody is overdue)',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  )
+
   const rowsByTask = new Map<string, typeof board.rows>()
   for (const r of board.rows) rowsByTask.set(r.taskId, [...(rowsByTask.get(r.taskId) || []), r])
   const tasks = [...data.tasks]

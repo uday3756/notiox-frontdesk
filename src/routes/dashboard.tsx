@@ -636,8 +636,8 @@ function AssistantCard() {
         </button>
       </form>
       <p className="nx-ai-note">
-        Uses the same AI as Email and answers from your own practice data: people, offerings, plans, tasks and
-        calendar. Emails and private notes are never shared.
+        Answers from your own practice data: people, offerings, plans, tasks and calendar. Emails and private notes
+        are never shared.
       </p>
     </section>
   )
