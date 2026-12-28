@@ -43,8 +43,9 @@ const CODE_PALETTE = ['#0d9488', '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b']
 const SUGGESTIONS = [
   'Summarize my practice this month',
   'Write a warm welcome message for a new client',
-  'Which offering should I promote next, and why?',
-  'Draft a reminder for clients with overdue tasks',
+  'Who has overdue work, and what do they owe?',
+  'Which offerings have no plan attached?',
+  "What's on my calendar this week?",
 ]
 
 type ChatTurn = { role: 'user' | 'assistant'; content: string; model?: string }
@@ -202,7 +203,7 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
         {tile('Premium', summary.premiumPurchases, 'teal', { sub: 'Via your refer code' })}
       </div>
 
-      <AssistantCard range={range} />
+      <AssistantCard />
 
       <div className="nx-split nx-animate-in" style={{ marginBottom: '1rem' }}>
         <JoinsChart
@@ -482,7 +483,7 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
   )
 }
 
-function AssistantCard({ range }: { range: InsightsRange }) {
+function AssistantCard() {
   const [turns, setTurns] = useState<ChatTurn[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
@@ -504,7 +505,7 @@ function AssistantCard({ range }: { range: InsightsRange }) {
       const res = await askAssistant({
         data: {
           accessToken,
-          range,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           messages: history.map(({ role, content }) => ({ role, content: content.slice(0, 4000) })).slice(-20),
         },
       })
@@ -536,7 +537,7 @@ function AssistantCard({ range }: { range: InsightsRange }) {
             Assistant
           </h2>
           <p className="nx-panel-muted" style={{ margin: 0 }}>
-            Ask anything: write messages, plan offerings, or ask about your numbers.
+            Ask about your people, offerings, tasks and calendar, or get help writing messages.
           </p>
         </div>
         <div className="nx-ai-head-meta">
@@ -635,8 +636,8 @@ function AssistantCard({ range }: { range: InsightsRange }) {
         </button>
       </form>
       <p className="nx-ai-note">
-        Uses the same AI as AI Studio. Only counts, offering titles and plan prices from your practice are shared,
-        never client names or emails.
+        Uses the same AI as Email and answers from your own practice data: people, offerings, plans, tasks and
+        calendar. Emails and private notes are never shared.
       </p>
     </section>
   )

@@ -1,13 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { practiceDataset } from '~/lib/assistant-context'
 import { normalizeAudience } from '~/lib/audience'
 import { hasSupabase } from '~/lib/env'
 import { aiConfigured, chatComplete } from '~/server/ai'
-import {
-  briefingFacts,
-  type InsightsCatalog,
-  type InsightsClient,
-} from '~/lib/insights-stats'
+import type { InsightsCatalog, InsightsClient } from '~/lib/insights-stats'
 import { loadWorkspace } from '~/server/fd-store'
 import {
   createOwnerSupabase,
@@ -21,8 +18,6 @@ import {
 const tokenInput = z.object({
   accessToken: z.string().min(10).optional(),
 })
-
-const rangeInput = z.enum(['30d', '90d', '12m', 'all']).default('90d')
 
 async function loadInsightsData(accessToken: string) {
   if (!hasSupabase()) throw new Error('Supabase is not configured')
@@ -54,7 +49,7 @@ async function loadInsightsData(accessToken: string) {
     plans: blob.plans || [],
     planLinks: blob.offeringPlanLinks || [],
   }
-  return { ctx, blob, clients, codes, premium, summary, catalog }
+  return { ctx, blob, ownerClients, clients, codes, premium, summary, catalog }
 }
 
 export const getInsights = createServerFn({ method: 'POST' })
@@ -78,11 +73,12 @@ export const getInsights = createServerFn({ method: 'POST' })
 
 const ASSISTANT_PROMPT = `You are the AI assistant inside Front Desk, the console a coach, trainer or clinic owner uses to run their practice.
 Help with anything the owner asks: writing messages, emails and social posts, planning offerings and plans, pricing ideas, session plans, coaching tips, or explaining their numbers.
-You also receive live, aggregated facts about their practice as JSON (counts, offering titles, plan prices, upcoming schedule). Use them when the question is about the practice, and only quote numbers that are in the facts. No client names or emails are included; do not invent any.
+You receive the owner's live practice data below: their people by name, offerings, plans, tasks and who still owes them, upcoming calendar and referral codes. It is their own data, so answer questions about specific people, offerings, tasks or dates directly from it.
+Only state facts, names, numbers and dates that appear in the data. If something is not there (for example emails, payments or private notes), say so plainly instead of guessing. When drafting a message for a named person, use their name and the work or sessions the data shows for them.
 Reply in plain text. Keep it short and easy to scan: short paragraphs, or lines starting with "- " for lists. No markdown headings, tables or bold.`
 
 const chatInput = tokenInput.extend({
-  range: rangeInput,
+  timeZone: z.string().max(64).optional(),
   messages: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
     .min(1)
@@ -94,31 +90,33 @@ export const askAssistant = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
     if (data.messages[data.messages.length - 1]?.role !== 'user') throw new Error('Ask a question first')
-    const { ctx, clients, codes, premium, summary, catalog } = await loadInsightsData(data.accessToken)
-    const facts = briefingFacts({
-      clients,
-      codes,
-      catalog,
-      tasks: {
-        openTasks: summary.openTasks,
-        completionRate: summary.taskCompletionRate,
-        assigned: summary.totalAssignments,
-        completed: summary.completedAssignments,
+    const { ctx, blob, ownerClients, codes, premium, catalog } = await loadInsightsData(data.accessToken)
+    const dataset = practiceDataset(
+      {
+        practice: ctx.owner.brand_name,
+        ownerName: ctx.owner.full_name,
+        bio: blob.bio,
+        audience: blob.audience,
+        clients: ownerClients,
+        codes,
+        topics: blob.topics,
+        tasks: blob.tasks,
+        assignments: blob.assignments,
+        offerings: catalog.offerings,
+        sessions: catalog.sessions,
+        plans: catalog.plans,
+        planLinks: catalog.planLinks,
+        premiumPurchases: premium.count,
       },
-      premiumPurchases: premium.count,
-      range: data.range,
-    })
-    const practice = ctx.owner.brand_name || null
+      { timeZone: data.timeZone },
+    )
     const { content, model } = await chatComplete(
       [
         { role: 'system', content: ASSISTANT_PROMPT },
-        {
-          role: 'system',
-          content: `Practice facts (${new Date().toISOString().slice(0, 10)}): ${JSON.stringify({ practice, ...facts })}`,
-        },
+        { role: 'system', content: `Practice data:\n${dataset}` },
         ...data.messages.slice(-12),
       ],
-      { temperature: 0.6, maxTokens: 1400, timeoutMs: 30000 },
+      { temperature: 0.5, maxTokens: 1200, timeoutMs: 30000 },
     )
     return { reply: content.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, ''), model }
   })
