@@ -6,12 +6,20 @@ import { getAccessToken } from '~/lib/session'
 import { listOfferings } from '~/server/catalog'
 import { getBootstrap, listClients } from '~/server/data'
 import { sendCampaign, testSendCampaign } from '~/server/email'
+import { generateEmailTemplate } from '~/server/email-ai'
 
 export const Route = createFileRoute('/email/')({
-  component: EmailCampaignsPage,
+  component: EmailPage,
 })
 
-function EmailCampaignsPage() {
+function parseExtraEmails(raw: string): string[] {
+  return raw
+    .split(/[\s,;]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+}
+
+function EmailPage() {
   const fetchPage = useCallback(async (accessToken: string | undefined) => {
     const [clients, boot, offerings] = await Promise.all([
       listClients({ data: { accessToken } }),
@@ -21,9 +29,14 @@ function EmailCampaignsPage() {
     return { ...clients, boot, offerings }
   }, [])
   const state = useOwnerQuery(fetchPage, { requireAuth: true })
+
+  const [prompt, setPrompt] = useState(
+    'Write a weekly check-in for clients. Encourage one small win and invite them to reply.',
+  )
+  const [tone, setTone] = useState<'warm' | 'professional' | 'brief' | 'celebratory'>('warm')
   const [subject, setSubject] = useState('Weekly check-in from your coach')
   const [bodyHtml, setBodyHtml] = useState(
-    '<h2>Hi {{name}},</h2><p>Quick check-in from your Front Desk. How did this week go on NotioX?</p>',
+    '<h2>Hi {{name}},</h2><p>Quick check-in from your Front Desk. How did this week go?</p>',
   )
   const [extraContent, setExtraContent] = useState('')
   const [imageUrl, setImageUrl] = useState('')
@@ -32,6 +45,7 @@ function EmailCampaignsPage() {
   const [linkLabel, setLinkLabel] = useState('Open link')
   const [recipientMode, setRecipientMode] = useState<'all' | 'selected'>('selected')
   const [selected, setSelected] = useState<string[]>([])
+  const [extraEmails, setExtraEmails] = useState('')
   const [testTo, setTestTo] = useState('')
   const [previewWidth, setPreviewWidth] = useState<'desktop' | 'mobile'>('desktop')
   const [campaignId, setCampaignId] = useState<string | undefined>()
@@ -41,7 +55,7 @@ function EmailCampaignsPage() {
 
   const clients = state.status === 'ready' ? state.data.clients : []
   const ownerEmail = state.status === 'ready' ? state.data.boot.owner.email : ''
-  const ownerBrand =
+  const brand =
     state.status === 'ready' ? state.data.boot.owner.brand_name || 'NotioX Front Desk' : 'NotioX Front Desk'
 
   useEffect(() => {
@@ -70,7 +84,6 @@ function EmailCampaignsPage() {
       if (parsed.linkLabel) setLinkLabel(parsed.linkLabel)
       sessionStorage.removeItem(EMAIL_TEMPLATE_STORAGE_KEY)
       setTested(false)
-      setLog('Loaded template from AI Studio.')
     } catch {
       /* ignore */
     }
@@ -90,26 +103,13 @@ function EmailCampaignsPage() {
   const previewHtml = useMemo(() => {
     const filled = bodyHtml.replace(/\{\{\s*name\s*\}\}/gi, sampleName)
     return wrapCampaignHtml({
-      brand: ownerBrand,
-      subject,
-      bodyHtml: filled,
+      brand,
+      subject: subject || 'Preview',
+      bodyHtml: filled || '<p style="color:#64748b">Generate a template or write the HTML to preview it here.</p>',
       extraContent,
       media,
     })
-  }, [bodyHtml, extraContent, media, ownerBrand, sampleName, subject])
-
-  const payloadBase = useMemo(
-    () => ({
-      subject,
-      bodyHtml,
-      extraContent: extraContent || undefined,
-      recipientMode,
-      recipientClientIds: selected,
-      testToEmail: testTo || undefined,
-      media,
-    }),
-    [subject, bodyHtml, extraContent, recipientMode, selected, testTo, media],
-  )
+  }, [bodyHtml, brand, extraContent, media, sampleName, subject])
 
   function markDirty<T>(setter: (v: T) => void) {
     return (v: T) => {
@@ -120,6 +120,80 @@ function EmailCampaignsPage() {
 
   function toggle(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+    setTested(false)
+  }
+
+  function attachLink(val: string) {
+    if (!val || state.status !== 'ready') return
+    const [kind, id] = val.split(':', 2)
+    const pack = state.data.offerings
+    if (kind === 'offering') {
+      const link = pack.links.find((l) => l.offeringId === id)
+      const off = pack.offerings.find((o) => o.id === id)
+      if (link) {
+        markDirty(setLinkUrl)(link.url)
+        markDirty(setLinkLabel)(off ? `Open ${off.title}` : 'Open offering')
+      }
+    }
+    if (kind === 'session') {
+      const sess = pack.sessions.find((s) => s.id === id)
+      const off = sess ? pack.offerings.find((o) => o.id === sess.offering_id) : undefined
+      const link = off ? pack.links.find((l) => l.offeringId === off.id) : undefined
+      if (link && sess) {
+        markDirty(setLinkUrl)(`${link.url}#session-${sess.id}`)
+        markDirty(setLinkLabel)(sess.title)
+      }
+    }
+  }
+
+  async function onGenerate() {
+    setBusy(true)
+    setLog(null)
+    try {
+      const accessToken = await getAccessToken()
+      if (!accessToken) throw new Error('Sign in required')
+      const result = await generateEmailTemplate({
+        data: {
+          accessToken,
+          prompt,
+          tone,
+          imageUrl: imageUrl || undefined,
+          videoUrl: videoUrl || undefined,
+          linkUrl: linkUrl || undefined,
+          linkLabel: linkLabel || undefined,
+          brand,
+        },
+      })
+      if (!result.ok) throw new Error('Generate failed')
+      setSubject(result.subject)
+      setBodyHtml(result.html)
+      setTested(false)
+      setLog(
+        result.source === 'llm'
+          ? 'AI wrote this HTML. Send a test, then mail selected clients or extra emails.'
+          : result.warning
+            ? `Starter template (${result.warning}). You can still edit, test, and send.`
+            : 'Starter template ready. Edit it, send a test, then mail clients.',
+      )
+    } catch (err) {
+      setLog(err instanceof Error ? err.message : 'Generate failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function payload(accessToken: string) {
+    return {
+      accessToken,
+      subject,
+      bodyHtml,
+      extraContent: extraContent || undefined,
+      recipientMode,
+      recipientClientIds: selected,
+      extraEmails: parseExtraEmails(extraEmails),
+      testToEmail: testTo || undefined,
+      media,
+    }
   }
 
   async function onTest() {
@@ -128,7 +202,8 @@ function EmailCampaignsPage() {
     try {
       const accessToken = await getAccessToken()
       if (!accessToken) throw new Error('Sign in required')
-      const result = await testSendCampaign({ data: { ...payloadBase, accessToken } })
+      if (!subject || !bodyHtml) throw new Error('Generate or write a template first')
+      const result = await testSendCampaign({ data: payload(accessToken) })
       if (!result.ok) {
         setLog(result.error || 'Test send failed')
         setTested(false)
@@ -138,7 +213,7 @@ function EmailCampaignsPage() {
         setLog(
           result.demo
             ? `Test verified for ${result.testedTo} (simulated — platform mail not configured).`
-            : `Test sent to ${result.testedTo}. Real send unlocked.`,
+            : `Test sent to ${result.testedTo}. Send to clients is unlocked.`,
         )
       }
     } catch (err) {
@@ -158,10 +233,13 @@ function EmailCampaignsPage() {
     try {
       const accessToken = await getAccessToken()
       if (!accessToken) throw new Error('Sign in required')
+      const extras = parseExtraEmails(extraEmails)
+      if (recipientMode === 'selected' && selected.length === 0 && extras.length === 0) {
+        throw new Error('Select clients and/or add extra emails')
+      }
       const result = await sendCampaign({
         data: {
-          ...payloadBase,
-          accessToken,
+          ...payload(accessToken),
           campaignId,
           requireTestFirst: true,
           tested: true,
@@ -171,8 +249,8 @@ function EmailCampaignsPage() {
       else {
         setLog(
           result.demo
-            ? `Send simulated to ${result.recipientCount} client(s). Platform mail is not configured.`
-            : `Sent to ${result.recipientCount} client(s).`,
+            ? `Send simulated to ${result.recipientCount} address(es). Platform mail is not configured.`
+            : `Sent to ${result.recipientCount} address(es).`,
         )
       }
     } catch (err) {
@@ -189,15 +267,55 @@ function EmailCampaignsPage() {
     return <div className="nx-callout">{state.message}</div>
   }
 
+  const readyToSend = Boolean(subject && bodyHtml)
+
   return (
     <div className="nx-split">
       <div className="nx-panel nx-form-grid nx-animate-in">
-        <h2 className="nx-panel-title">Campaign</h2>
+        <h2 className="nx-panel-title">Write</h2>
         <p className="nx-panel-muted" style={{ margin: 0 }}>
-          Build the HTML in <Link to="/email/studio">AI Studio</Link>, or edit here. Sends from{' '}
-          <strong>no-reply@notiolive.com</strong> (Resend). Optional personal mailbox is in{' '}
+          Describe the email and generate it, or edit the HTML yourself. Sends from{' '}
+          <strong>no-reply@notiolive.com</strong>. A personal mailbox is optional in{' '}
           <Link to="/settings">Settings</Link>.
         </p>
+        <div>
+          <label className="nx-label" htmlFor="prompt">
+            What should this email say?
+          </label>
+          <textarea
+            id="prompt"
+            className="nx-textarea"
+            style={{ minHeight: 96 }}
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+          />
+        </div>
+        <div>
+          <label className="nx-label" htmlFor="tone">
+            Tone
+          </label>
+          <select
+            id="tone"
+            className="nx-select"
+            value={tone}
+            onChange={(e) => setTone(e.target.value as typeof tone)}
+          >
+            <option value="warm">Warm</option>
+            <option value="professional">Professional</option>
+            <option value="brief">Brief</option>
+            <option value="celebratory">Celebratory</option>
+          </select>
+        </div>
+        <div>
+          <button
+            className="nx-btn nx-btn-primary"
+            type="button"
+            disabled={busy || prompt.trim().length < 8}
+            onClick={onGenerate}
+          >
+            {busy ? 'Working…' : 'Generate with AI'}
+          </button>
+        </div>
         <div>
           <label className="nx-label" htmlFor="subject">
             Subject
@@ -217,7 +335,7 @@ function EmailCampaignsPage() {
           <textarea
             id="body"
             className="nx-textarea"
-            style={{ minHeight: 140 }}
+            style={{ minHeight: 140, fontFamily: 'IBM Plex Mono, monospace', fontSize: '0.82rem' }}
             value={bodyHtml}
             onChange={(e) => markDirty(setBodyHtml)(e.target.value)}
           />
@@ -267,34 +385,12 @@ function EmailCampaignsPage() {
             value={linkLabel}
             onChange={(e) => markDirty(setLinkLabel)(e.target.value)}
           />
-          {state.status === 'ready' && state.data.offerings.offerings.length > 0 && (
+          {state.data.offerings.offerings.length > 0 && (
             <select
               className="nx-select"
               style={{ marginTop: '0.4rem' }}
               defaultValue=""
-              onChange={(e) => {
-                const val = e.target.value
-                if (!val) return
-                const [kind, id] = val.split(':', 2)
-                const pack = state.data.offerings
-                if (kind === 'offering') {
-                  const link = pack.links.find((l) => l.offeringId === id)
-                  const off = pack.offerings.find((o) => o.id === id)
-                  if (link) {
-                    markDirty(setLinkUrl)(link.url)
-                    markDirty(setLinkLabel)(off ? `Open ${off.title}` : 'Open offering')
-                  }
-                }
-                if (kind === 'session') {
-                  const sess = pack.sessions.find((s) => s.id === id)
-                  const off = sess ? pack.offerings.find((o) => o.id === sess.offering_id) : undefined
-                  const link = off ? pack.links.find((l) => l.offeringId === off.id) : undefined
-                  if (link && sess) {
-                    markDirty(setLinkUrl)(`${link.url}#session-${sess.id}`)
-                    markDirty(setLinkLabel)(sess.title)
-                  }
-                }
-              }}
+              onChange={(e) => attachLink(e.target.value)}
             >
               <option value="">Attach an offering or session…</option>
               {state.data.offerings.offerings.map((o) => (
@@ -326,9 +422,12 @@ function EmailCampaignsPage() {
           />
         </div>
 
+        <h2 className="nx-panel-title" style={{ marginTop: '0.4rem' }}>
+          Send
+        </h2>
         <div>
           <label className="nx-label" htmlFor="testTo">
-            1. Send test to known email first
+            1. Send a test to a known email first
           </label>
           <input
             id="testTo"
@@ -336,19 +435,21 @@ function EmailCampaignsPage() {
             type="email"
             value={testTo}
             onChange={(e) => markDirty(setTestTo)(e.target.value)}
-            placeholder="known-test@example.com"
+            placeholder="you@clinic.com"
           />
         </div>
-
         <div>
           <label className="nx-label" htmlFor="mode">
-            2. Real client recipients
+            2. Client recipients
           </label>
           <select
             id="mode"
             className="nx-select"
             value={recipientMode}
-            onChange={(e) => setRecipientMode(e.target.value as 'all' | 'selected')}
+            onChange={(e) => {
+              setRecipientMode(e.target.value as 'all' | 'selected')
+              setTested(false)
+            }}
           >
             <option value="selected">Selected clients</option>
             <option value="all">All active clients</option>
@@ -358,24 +459,37 @@ function EmailCampaignsPage() {
           <div style={{ display: 'grid', gap: '0.35rem' }}>
             {clients.length === 0 ? (
               <p className="nx-panel-muted" style={{ margin: 0 }}>
-                No linked clients yet.
+                No linked clients yet — use extra emails below.
               </p>
             ) : (
               clients.map((c) => (
                 <label key={c.id} style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                   <input type="checkbox" checked={selected.includes(c.id)} onChange={() => toggle(c.id)} />
-                  {c.full_name || c.email}
+                  {c.full_name || c.email}{' '}
+                  <span style={{ color: 'var(--nx-muted)', fontSize: '0.8rem' }}>{c.email}</span>
                 </label>
               ))
             )}
           </div>
         )}
-
+        <div>
+          <label className="nx-label" htmlFor="extraEmails">
+            Extra emails (optional, comma or line separated)
+          </label>
+          <textarea
+            id="extraEmails"
+            className="nx-textarea"
+            style={{ minHeight: 64 }}
+            placeholder="parent@school.edu, nurse@clinic.org"
+            value={extraEmails}
+            onChange={(e) => markDirty(setExtraEmails)(e.target.value)}
+          />
+        </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
           <button
             className="nx-btn nx-btn-ghost"
             type="button"
-            disabled={busy || !subject || !bodyHtml || !testTo}
+            disabled={busy || !readyToSend || !testTo}
             onClick={onTest}
           >
             Send test
@@ -425,7 +539,7 @@ function EmailCampaignsPage() {
             style={{
               width: previewWidth === 'mobile' ? '340px' : '100%',
               maxWidth: '100%',
-              height: '420px',
+              height: '520px',
               border: '1px solid var(--nx-line)',
               borderRadius: '0.5rem',
               background: '#fff',

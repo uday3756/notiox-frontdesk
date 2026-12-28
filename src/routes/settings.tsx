@@ -455,7 +455,7 @@ function SettingsPage() {
                     setSmtpMsg(`Mailbox saved. Test delivered to ${smtpTestTo}.`)
                   }
                 } else {
-                  setSmtpMsg('Mailbox saved. AI Studio test and bulk send will use this account.')
+                  setSmtpMsg('Mailbox saved. Email test and send will use this account.')
                 }
                 await state.reload()
               } catch (err) {

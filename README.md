@@ -38,7 +38,7 @@ Without Supabase keys the UI cannot load owner data. Email sends via Resend from
 
 - **Platform send** — Resend from `Front Desk <no-reply@notiolive.com>` (`RESEND_API_KEY` server-only).
 - **Mailbox** (`/settings`) — optional personal SMTP (Gmail app password).
-- **Campaigns** (`/email`) / **AI Studio** (`/email/studio`) — generate HTML then test/bulk send. Optional `AI_API_KEY` (Groq).
+- **Email** (`/email`) — generate HTML with AI, edit it, then test and send. `/email/studio` redirects here. Optional `AI_API_KEY` (Groq).
 
 ## Migrations
 
