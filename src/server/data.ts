@@ -543,7 +543,7 @@ export const saveSmtpSettings = createServerFn({ method: 'POST' })
       test = await sendMailSmtp({
         to: testTo,
         subject: 'Front Desk mailbox test',
-        html: '<p>Your Front Desk SMTP mailbox is connected. You can send campaigns from AI Studio.</p>',
+        html: '<p>Your Front Desk SMTP mailbox is connected. You can send email from Front Desk.</p>',
         text: 'Your Front Desk SMTP mailbox is connected.',
         smtp,
       })

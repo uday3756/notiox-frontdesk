@@ -69,7 +69,7 @@ const ACTIONS: Action[] = [
     hint: 'Attach an offering link',
     tone: 'blue',
     feature: 'email',
-    to: '/email/studio',
+    to: '/email',
     icon: <path d="M4 6.5h16v11H4zM4.5 7l7.5 5.5L19.5 7" />,
   },
   {

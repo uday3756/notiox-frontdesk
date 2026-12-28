@@ -25,7 +25,7 @@ function retryable(status: number) {
 }
 
 /**
- * One chat completion through the OpenAI-compatible endpoint shared by AI Studio,
+ * One chat completion through the OpenAI-compatible endpoint shared by Email,
  * Insights and the assistant. Falls through the free model chain on rate limits,
  * missing models and provider errors.
  */
