@@ -4,6 +4,7 @@ import { hasSupabase } from '~/lib/env'
 import {
   defaultSiteConfig,
   FALLBACK_THEMES,
+  isGaMeasurementId,
   mergeFrontdeskOfferings,
   preferredSlugs,
   sanitizeSiteConfig,
@@ -23,9 +24,10 @@ import {
   putRemoteDraft,
   sandboxUrl,
 } from '~/server/notio-teams'
-import { DEFAULT_VIRTUAL_DOMAIN, loadWorkspace, saveWorkspacePatch } from '~/server/fd-store'
+import { DEFAULT_VIRTUAL_DOMAIN, loadWorkspace, mutateWorkspace } from '~/server/fd-store'
 import type { FrontdeskPlanCatalog } from '~/lib/site-config'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
+import type { OwnerStorefrontLink } from '~/lib/types'
 import { STOREFRONT_CNAME_TARGET } from '~/server/storefront-domains'
 
 const tokenInput = z.object({
@@ -79,12 +81,39 @@ async function resolveOwnerSlug(
   return { slug, resolved: false }
 }
 
-async function persistSlug(accessToken: string, doctorId: string, notes: string | null, slug: string) {
+/** Merges into the stored binding so saved domains and analytics survive. */
+async function patchStorefrontLink(
+  doctorId: string,
+  slug: string,
+  patch: Partial<OwnerStorefrontLink>,
+) {
+  await mutateWorkspace(doctorId, (blob) => {
+    blob.storefront = { lastPublishedAt: null, ...blob.storefront, ownerSlug: slug, ...patch }
+    return { result: null, changed: true }
+  })
+}
+
+/** Front Desk keeps the measurement ID even if the storefront host drops unknown fields. */
+function withStoredAnalytics(site: SiteConfig, stored: string | undefined): SiteConfig {
+  if (stored === undefined) return site
+  const { analytics: _previous, ...rest } = site
+  return stored ? { ...rest, analytics: { googleMeasurementId: stored } } : rest
+}
+
+/** The ID the owner submitted, or '' when cleared. Rejects typos instead of dropping them. */
+function submittedGaId(site: unknown): string {
+  const raw = (site as { analytics?: { googleMeasurementId?: unknown } } | null | undefined)
+    ?.analytics?.googleMeasurementId
+  const id = typeof raw === 'string' ? raw.trim().toUpperCase() : ''
+  if (id && !isGaMeasurementId(id)) {
+    throw new Error('Enter a Google Analytics measurement ID that looks like G-XXXXXXXXXX.')
+  }
+  return id
+}
+
+async function persistSlug(doctorId: string, slug: string) {
   try {
-    const db = createOwnerSupabase(accessToken)
-    await saveWorkspacePatch(db, doctorId, notes, {
-      storefront: { ownerSlug: slug, lastPublishedAt: null },
-    })
+    await patchStorefrontLink(doctorId, slug, {})
     return true
   } catch {
     // Service role missing — the slug is still stable within this session because
@@ -148,7 +177,7 @@ export const getStorefront = createServerFn({ method: 'POST' })
       savedSlug,
     )
     if (!resolved) {
-      await persistSlug(data.accessToken, ctx.doctor.id, ctx.doctor.notes, slug)
+      await persistSlug(ctx.doctor.id, slug)
     }
 
     const siteOptions = {
@@ -178,8 +207,10 @@ export const getStorefront = createServerFn({ method: 'POST' })
     let synced = false
     let syncError: string | null = null
     const needsWrite = !remoteDraft || siteFingerprint(merged) !== siteFingerprint(base)
+    // Added after the comparison: a host that strips the field must not be rewritten on every visit.
+    const site = withStoredAnalytics(merged, blob.storefront?.gaMeasurementId)
     if (needsWrite && !draftError) {
-      const written = await writeDraft(slug, merged)
+      const written = await writeDraft(slug, site)
       if (written.ok) synced = true
       else syncError = written.error
     }
@@ -189,7 +220,7 @@ export const getStorefront = createServerFn({ method: 'POST' })
     return {
       ownerSlug: slug,
       slugWasCreated: !remoteDraft,
-      site: merged,
+      site,
       draftError,
       synced,
       syncError,
@@ -251,9 +282,11 @@ export const saveStorefrontDraft = createServerFn({ method: 'POST' })
       timezone: ctx.doctor.timezone || undefined,
     })
     const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName, planCatalog(blob))
+    const gaMeasurementId = submittedGaId(data.site)
 
     const written = await writeDraft(slug, site)
     if (!written.ok) throw new Error(written.error)
+    await patchStorefrontLink(ctx.doctor.id, slug, { gaMeasurementId })
 
     return {
       site,
@@ -280,7 +313,7 @@ export const publishStorefront = createServerFn({ method: 'POST' })
 
     const businessName = businessNameFor(ctx.doctor)
     const email = ctx.doctor.email || ''
-    const { slug, resolved } = await resolveOwnerSlug(
+    const { slug } = await resolveOwnerSlug(
       ctx.doctor.id,
       businessName,
       email,
@@ -294,6 +327,7 @@ export const publishStorefront = createServerFn({ method: 'POST' })
       timezone: ctx.doctor.timezone || undefined,
     })
     const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName, planCatalog(blob))
+    const gaMeasurementId = submittedGaId(data.site)
 
     const written = await writeDraft(slug, site)
     if (!written.ok) {
@@ -305,12 +339,11 @@ export const publishStorefront = createServerFn({ method: 'POST' })
       throw new Error(`Publish failed: ${describeFailure(published)}`)
     }
 
-    if (!resolved) {
-      await persistSlug(data.accessToken, ctx.doctor.id, ctx.doctor.notes, slug)
-    }
     try {
-      await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
-        storefront: { ownerSlug: slug, lastPublishedAt: published.data.publishedAt },
+      await patchStorefrontLink(ctx.doctor.id, slug, {
+        lastPublishedAt: published.data.publishedAt,
+        gaMeasurementId,
+        publishedGaMeasurementId: gaMeasurementId,
       })
     } catch {
       // Non-fatal: the publish already landed on Notio Teams.

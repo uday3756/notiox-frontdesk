@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Fragment, useEffect, useState } from 'react'
+import { useGoogleAnalytics } from '~/lib/analytics'
 import { formatPlanPrice } from '~/lib/offering-format'
 import { getPublicOffering } from '~/server/catalog'
 
@@ -21,6 +22,7 @@ function PublicOfferingPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [message, setMessage] = useState<string | null>(null)
   const [data, setData] = useState<Awaited<ReturnType<typeof getPublicOffering>> | null>(null)
+  useGoogleAnalytics(data?.gaMeasurementId)
 
   useEffect(() => {
     let cancelled = false

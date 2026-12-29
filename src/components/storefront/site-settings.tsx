@@ -16,6 +16,7 @@ import {
   SITE_OFFERING_KINDS,
   SITE_OFFERING_UNITS,
   formatSitePrice,
+  isGaMeasurementId,
   type LinkTarget,
   type Page,
   type SiteConfig,
@@ -95,6 +96,7 @@ export function SiteSettings(props: SiteSettingsProps) {
 }
 
 function BrandSettings({ site, setSite, onUpload, pages, onSelect }: SiteSettingsProps) {
+  const gaId = site.analytics?.googleMeasurementId || ''
   return (
     <div className="nx-form-grid" style={{ gap: '0.8rem' }}>
       <h3 className="nx-inspector-group-title">Identity</h3>
@@ -216,6 +218,26 @@ function BrandSettings({ site, setSite, onUpload, pages, onSelect }: SiteSetting
           }))
         }
       />
+      <h3 className="nx-inspector-group-title">Analytics</h3>
+      <Field
+        label="Google Analytics measurement ID"
+        value={site.analytics?.googleMeasurementId || ''}
+        placeholder="G-XXXXXXXXXX"
+        maxLength={24}
+        hint="From Google Analytics → Admin → Data streams. Visits are tracked on your public site after you publish."
+        onChange={(value) =>
+          setSite((current) => {
+            const { analytics: _previous, ...rest } = current
+            const id = value.trim().toUpperCase()
+            return id ? { ...rest, analytics: { googleMeasurementId: id } } : rest
+          })
+        }
+      />
+      {gaId && !isGaMeasurementId(gaId) ? (
+        <p className="nx-field-error" role="alert">
+          That is not a measurement ID. It starts with G- followed by letters and numbers.
+        </p>
+      ) : null}
       <div className="nx-inspector-group">
         <h3 className="nx-inspector-group-title">Site-wide</h3>
         <div className="nx-inspector-links">
