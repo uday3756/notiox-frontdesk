@@ -12,6 +12,13 @@ import {
 } from '~/lib/assistant-context-window'
 import { normalizeAudience } from '~/lib/audience'
 import { hasSupabase } from '~/lib/env'
+import {
+  completeSiteEdits,
+  isMachinePayload,
+  ownerFacingReply,
+  parseAssistantPayload,
+  sectionAddsFromRequest,
+} from '~/lib/assistant-reply'
 import { applySiteAssistantEdits, siteAssistantSummary } from '~/lib/site-assistant'
 import type { SiteConfig } from '~/lib/site-config'
 import { audienceLabels } from '~/lib/audience'
@@ -93,16 +100,20 @@ Only state facts, names, numbers and dates that appear in the data. If something
 When asked who is overdue, use only the OVERDUE section. Do not add people whose work is merely due later. An offering has no plan only when its plans column says "no plan attached".
 Reply in plain text. Keep it short and easy to scan: short paragraphs, or lines starting with "- " for lists. No markdown headings, tables or bold.`
 
-const SITE_EDIT_PROMPT = `You can also change this owner's website draft, and create an offering for this same business, when they ask. Reply with JSON only, no markdown:
+const SITE_EDIT_PROMPT = `You can also change this owner's website draft, and create an offering for this same business, when they ask. Reply with one compact JSON object only, no markdown:
 {"reply":"plain text for the owner","edits":null,"createOffering":null}
 or, when they asked for a website change or a new offering:
 {"reply":"what you changed","edits":{...} or null,"createOffering":{...} or null}
+The reply field must be a short plain sentence. Never put the website draft, empty arrays, or the edit schema in reply.
 Allowed edit keys only:
 paletteId (warm-paper, calm-clinic, soft-sage, deep-ink), themeId, colors (background, surface, text, muted, primary, primaryText, accent, border as #hex), headingFont, bodyFont, radius, faviconUrl, logoUrl, shareImageUrl, tagline, popup {enabled, title, description, trigger, delaySeconds}, addPages [{title}], updatePages [{page, title, showInNav}], removePages [{page}], addSections [{page, type, title, heading, subtitle, body}], removeSections [{page, sectionId, type}], sections [{page, sectionId, type, title, heading, subtitle, subheading, body, description, textColor, backgroundColor, align, fontFamily, headingSize, height}].
 Page and section CRUD: if they ask what pages or sections exist, answer from the website draft and leave edits null. To change a page or section, use the slug or title and the section id from the draft. Do not delete the last page.
+A newly added page starts with no sections. To put content on it, use addSections with that page title or slug. Do not use sections unless that section already exists on the page.
+Example: add a hero and a contact section to Workshops → {"reply":"Added a hero and a contact section to Workshops.","edits":{"addSections":[{"page":"Workshops","type":"hero"},{"page":"Workshops","type":"contact"}]},"createOffering":null}
 Section types: hero, offerings, category, timeline, cta, columns, imageText, contact. Hero height is sm, md, lg or full. Heading size is xs, sm, md, lg, xl or 2xl.
 createOffering keys: title, description, kind (class, session, meeting, program, other), isOneToOne, mode (onsite or online), place, onlineUrl. Use this business's existing offerings as the guide for kind, place and wording. Do not invent an online URL. If mode is online and no URL was given, leave createOffering null and ask for the URL.
-Use section ids from the website summary. Colours must be #hex. Do not publish. Say what you changed. If the request is not a website or offering change, edits and createOffering must be null. If a website change is not in the allowed keys, say so and leave edits null. If they ask to publish, refuse and tell them to publish from Storefront.`
+Use section ids from the website summary. Colours must be #hex. Do not publish. Say what you changed. If the request is not a website or offering change, edits and createOffering must be null. If a website change is not in the allowed keys, say so and leave edits null. If they ask to publish, refuse and tell them to publish from Storefront.
+Keep the JSON small. Omit unused keys and empty arrays.`
 
 const chatInput = tokenInput.extend({
   timeZone: z.string().max(64).optional(),
@@ -120,22 +131,11 @@ function plainReply(content: string) {
   return content.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '').trim()
 }
 
-function parseAssistantJson(content: string): { reply: string; edits: unknown; createOffering: unknown } {
-  const trimmed = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
-  const start = trimmed.indexOf('{')
-  const end = trimmed.lastIndexOf('}')
-  if (start < 0 || end <= start) return { reply: plainReply(content), edits: null, createOffering: null }
-  try {
-    const parsed = JSON.parse(trimmed.slice(start, end + 1)) as {
-      reply?: unknown
-      edits?: unknown
-      createOffering?: unknown
-    }
-    const reply = typeof parsed.reply === 'string' ? plainReply(parsed.reply) : plainReply(content)
-    return { reply, edits: parsed.edits ?? null, createOffering: parsed.createOffering ?? null }
-  } catch {
-    return { reply: plainReply(content), edits: null, createOffering: null }
-  }
+function usableOwnerReply(reply: string, notes: string[] = []) {
+  const clean = reply.trim()
+  if (clean && !isMachinePayload(clean)) return clean
+  if (notes.length) return 'Updated the website draft.'
+  return ownerFacingReply('')
 }
 
 function businessBrief(input: {
@@ -320,11 +320,13 @@ export const askAssistant = createServerFn({ method: 'POST' })
     const lastAsk = data.messages[data.messages.length - 1]?.content || ''
     const asksToPublish = /\bpublish\b/i.test(lastAsk)
 
-    const { content, model } = await chatComplete(messages, {
+    const completionOpts = {
       temperature: 0.4,
-      maxTokens: canEditSite ? 1800 : 1200,
+      maxTokens: canEditSite ? 4096 : 1200,
       timeoutMs: 30000,
-    })
+      jsonObject: canEditSite,
+    }
+    let { content, model } = await chatComplete(messages, completionOpts)
 
     if (!canEditSite) {
       const reply = plainReply(content)
@@ -341,14 +343,33 @@ export const askAssistant = createServerFn({ method: 'POST' })
     }
 
     if (asksToPublish) {
-      const parsed = parseAssistantJson(content)
+      const parsed = parseAssistantPayload(content)
       return withContext({
-        reply: `${parsed.reply}\n\nI did not publish. The live site stays as it is until you publish from Storefront.`,
+        reply: `${usableOwnerReply(parsed.reply)}\n\nI did not publish. The live site stays as it is until you publish from Storefront.`,
         model,
       })
     }
 
-    const parsed = parseAssistantJson(content)
+    let parsed = parseAssistantPayload(content)
+    const requestedAdds = site ? sectionAddsFromRequest(lastAsk, site.pages) : []
+    if (!parsed.reply || (requestedAdds.length > 0 && !parsed.edits)) {
+      const repaired = await chatComplete(
+        [
+          ...messages,
+          {
+            role: 'system',
+            content:
+              'The previous reply was not usable. Return one compact JSON object with a plain reply sentence. If the owner asked to add sections to a page, put those adds in edits.addSections with the page title and section type. Do not repeat the website draft.',
+          },
+        ],
+        completionOpts,
+      )
+      const next = parseAssistantPayload(repaired.content)
+      if (next.ok && (next.reply || next.edits || next.createOffering)) {
+        parsed = next
+        model = repaired.model
+      }
+    }
     const notes: string[] = []
     let nextSite = site
     const offering = offeringRequest(parsed.createOffering)
@@ -379,10 +400,11 @@ export const askAssistant = createServerFn({ method: 'POST' })
       }
     }
 
-    if (parsed.edits && site && slug) {
+    const edits = site ? completeSiteEdits(parsed.edits, lastAsk, site.pages) : parsed.edits
+    if (edits && site && slug) {
       const applied = applySiteAssistantEdits(
         site,
-        parsed.edits,
+        edits,
         siteOptions(slug, businessName, siteEmail, desk.doctor.timezone || undefined),
       )
       if (applied.notes.length) {
@@ -402,15 +424,15 @@ export const askAssistant = createServerFn({ method: 'POST' })
     }
 
     if (!notes.length) {
-      return withContext({ reply: parsed.reply, model })
+      return withContext({ reply: usableOwnerReply(parsed.reply), model })
     }
 
     const liveDraft = Boolean(data.site)
     return withContext({
-      reply: parsed.reply,
+      reply: usableOwnerReply(parsed.reply, notes),
       model,
-      site: nextSite && parsed.edits ? nextSite : undefined,
-      siteSaved: Boolean(parsed.edits) && !liveDraft,
+      site: nextSite && edits ? nextSite : undefined,
+      siteSaved: Boolean(edits) && !liveDraft,
       siteNote: notes.join(' '),
       createdOffering,
     })

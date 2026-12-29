@@ -15,6 +15,7 @@ import { assistantTaskFor } from '~/lib/assistant-task'
 import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
 import { getAccessToken } from '~/lib/session'
 import type { SiteConfig } from '~/lib/site-config'
+import { assistantBubbleText } from '~/lib/assistant-reply'
 import { packChatForTransport, previewChatContextWindow } from '~/lib/assistant-context-window'
 import { askAssistant } from '~/server/insights'
 
@@ -192,9 +193,11 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
           window.dispatchEvent(new Event('nx-offerings-changed'))
           void navigate({ to: '/offerings', search: { focus: res.createdOffering.id } })
         }
-        const note = res.siteNote ? `\n\n${res.siteNote}` : ''
         if (res.context) setContextStats(res.context)
-        remember([...history, { role: 'assistant', content: `${res.reply}${note}`, model: res.model }])
+        remember([
+          ...history,
+          { role: 'assistant', content: assistantBubbleText(res.reply, res.siteNote), model: res.model },
+        ])
       } catch (e) {
         setError(e instanceof Error ? e.message : 'The assistant could not answer')
       } finally {

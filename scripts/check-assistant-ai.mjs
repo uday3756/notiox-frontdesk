@@ -12,6 +12,15 @@ import {
   summarizeOlderChatTurns,
 } from '../src/lib/assistant-context-window.ts'
 import {
+  assistantBubbleText,
+  completeSiteEdits,
+  isMachinePayload,
+  parseAssistantPayload,
+  sectionAddsFromRequest,
+} from '../src/lib/assistant-reply.ts'
+import { applySiteAssistantEdits } from '../src/lib/site-assistant.ts'
+import { defaultSiteConfig } from '../src/lib/site-config.ts'
+import {
   buildModelChain,
   isGroqChatProvider,
   modelUnavailableError,
@@ -122,6 +131,118 @@ check('41-turn chat packs for transport and keeps Workshops context', () => {
   const earlier = modelMessages.find((m) => m.role === 'system')
   assert.ok(earlier)
   assert.match(earlier.content, /Workshops/)
+})
+
+const siteOpts = {
+  ownerSlug: 'focusspark-demo',
+  businessName: 'FocusSpark ADHD Coaching (Demo)',
+  contactEmail: 'demo@example.com',
+}
+
+function workshopsSite() {
+  const added = applySiteAssistantEdits(defaultSiteConfig(siteOpts), { addPages: [{ title: 'Workshops' }] }, siteOpts)
+  return added.site
+}
+
+check('new Workshops page starts empty and accepts hero plus contact', () => {
+  const site = workshopsSite()
+  const workshops = site.pages.find((page) => page.slug === 'workshops')
+  assert.equal(workshops?.sections.length, 0)
+  const result = applySiteAssistantEdits(
+    site,
+    {
+      addSections: [
+        { page: 'Workshops', type: 'hero' },
+        { page: 'Workshops page', type: 'Contact' },
+      ],
+    },
+    siteOpts,
+  )
+  const next = result.site.pages.find((page) => page.slug === 'workshops')
+  assert.deepEqual(
+    next?.sections.map((section) => section.type),
+    ['hero', 'contact'],
+  )
+})
+
+check('sections edits on an empty page create the missing sections', () => {
+  const result = applySiteAssistantEdits(
+    workshopsSite(),
+    {
+      sections: [
+        { page: 'workshops', type: 'hero', title: 'Saturday workshops' },
+        { pageTitle: 'Workshops', type: 'contact' },
+      ],
+    },
+    siteOpts,
+  )
+  const next = result.site.pages.find((page) => page.slug === 'workshops')
+  assert.deepEqual(
+    next?.sections.map((section) => section.type),
+    ['hero', 'contact'],
+  )
+  assert.equal(next?.sections[0] && 'title' in next.sections[0] ? next.sections[0].title : '', 'Saturday workshops')
+})
+
+check('owner request fills hero and contact when the model omits addSections', () => {
+  const site = workshopsSite()
+  const request = 'Add a hero and a contact section to that new Workshops page'
+  assert.deepEqual(sectionAddsFromRequest(request, site.pages), [
+    { page: 'Workshops', type: 'hero' },
+    { page: 'Workshops', type: 'contact' },
+  ])
+  const edits = completeSiteEdits({ addSections: [], sections: [] }, request, site.pages)
+  const result = applySiteAssistantEdits(site, edits, siteOpts)
+  const next = result.site.pages.find((page) => page.slug === 'workshops')
+  assert.deepEqual(
+    next?.sections.map((section) => section.type),
+    ['hero', 'contact'],
+  )
+})
+
+check('top-level edit JSON is applied and not shown as the chat reply', () => {
+  const raw = JSON.stringify({
+    addPages: [],
+    updatePages: [],
+    removePages: [],
+    addSections: [
+      { page: 'Workshops', type: 'hero' },
+      { page: 'Workshops', type: 'contact' },
+    ],
+    removeSections: [],
+    sections: [],
+  })
+  const parsed = parseAssistantPayload(raw)
+  assert.equal(parsed.ok, true)
+  assert.equal(parsed.reply, '')
+  assert.equal(isMachinePayload(raw), true)
+  const bubble = assistantBubbleText(raw, 'Added a hero section to Workshops. Added a contact section to Workshops.')
+  assert.equal(isMachinePayload(bubble), false)
+  assert.match(bubble, /Added a hero section to Workshops/)
+  const result = applySiteAssistantEdits(workshopsSite(), parsed.edits, siteOpts)
+  const next = result.site.pages.find((page) => page.slug === 'workshops')
+  assert.deepEqual(
+    next?.sections.map((section) => section.type),
+    ['hero', 'contact'],
+  )
+})
+
+check('truncated site-edit JSON is not shown in chat', () => {
+  const truncated =
+    '[], "djAssistPages": [], "addSections": [], "removeSections": [], "addPages": [], "removePages": [], "updatePages": []'
+  const parsed = parseAssistantPayload(truncated)
+  assert.equal(parsed.reply, '')
+  const bubble = assistantBubbleText(truncated)
+  assert.equal(isMachinePayload(bubble), false)
+  assert.doesNotMatch(bubble, /addSections|djAssistPages/)
+})
+
+check('envelope JSON still yields a plain reply', () => {
+  const parsed = parseAssistantPayload(
+    '{"reply":"Added a hero and a contact section to Workshops.","edits":{"addSections":[{"page":"Workshops","type":"hero"}]},"createOffering":null}',
+  )
+  assert.equal(parsed.reply, 'Added a hero and a contact section to Workshops.')
+  assert.ok(parsed.edits)
 })
 
 console.log('All assistant AI checks passed.')

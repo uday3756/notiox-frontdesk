@@ -1,3 +1,4 @@
+import { isMachinePayload, parseAssistantPayload } from '~/lib/assistant-reply'
 import { env, envSoft } from '~/lib/env'
 
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
@@ -62,7 +63,7 @@ export function modelUnavailableError(status: number, body: string) {
 function requestBodyForModel(
   model: string,
   messages: ChatMessage[],
-  opts: { temperature?: number; maxTokens?: number },
+  opts: { temperature?: number; maxTokens?: number; jsonObject?: boolean },
 ) {
   const base: Record<string, unknown> = {
     model,
@@ -70,9 +71,11 @@ function requestBodyForModel(
     max_completion_tokens: opts.maxTokens ?? 1200,
     messages,
   }
+  if (opts.jsonObject) base.response_format = { type: 'json_object' }
   if (model.includes('gpt-oss') && !model.includes('safeguard')) {
     base.reasoning_effort = 'low'
-    base.include_reasoning = false
+    // Keep reasoning available so a truncated JSON reply can be recovered.
+    base.include_reasoning = Boolean(opts.jsonObject)
   }
   if (model.startsWith('qwen/')) {
     base.reasoning_effort = 'none'
@@ -80,13 +83,26 @@ function requestBodyForModel(
   return base
 }
 
-function extractAssistantText(json: {
-  choices?: { message?: { content?: string | null; reasoning?: string | null } }[]
-}) {
+function jsonLooksComplete(text: string) {
+  const parsed = parseAssistantPayload(text)
+  return parsed.ok && !isMachinePayload(parsed.reply || '')
+}
+
+function extractAssistantText(
+  json: {
+    choices?: { message?: { content?: string | null; reasoning?: string | null } }[]
+  },
+  preferJson = false,
+) {
   const msg = json.choices?.[0]?.message
   const content = msg?.content?.trim() || ''
+  const reasoning = msg?.reasoning?.trim() || ''
+  if (preferJson) {
+    if (content && jsonLooksComplete(content)) return content
+    if (reasoning && jsonLooksComplete(reasoning)) return reasoning
+  }
   if (content) return content
-  return msg?.reasoning?.trim() || ''
+  return reasoning
 }
 
 const BUSY_MESSAGE =
@@ -99,7 +115,7 @@ const BUSY_MESSAGE =
  */
 export async function chatComplete(
   messages: ChatMessage[],
-  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number } = {},
+  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number; jsonObject?: boolean } = {},
 ): Promise<{ content: string; model: string }> {
   const apiKey = env.aiApiKey()
   if (!apiKey) throw new Error('No AI key configured on this deployment')
@@ -107,17 +123,36 @@ export async function chatComplete(
   let lastError = 'AI provider failed'
   const chain = modelChain()
   for (const model of chain) {
+    let jsonObject = Boolean(opts.jsonObject)
     let res: Response
-    try {
-      res = await fetch(url, {
+    const send = () =>
+      fetch(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBodyForModel(model, messages, opts)),
+        body: JSON.stringify(requestBodyForModel(model, messages, { ...opts, jsonObject })),
         signal: AbortSignal.timeout(opts.timeoutMs ?? 25000),
       })
+    try {
+      res = await send()
     } catch (e) {
       lastError = e instanceof Error ? `${model}: ${e.message}` : `${model}: request failed`
       continue
+    }
+    if (!res.ok && jsonObject && res.status === 400) {
+      const text = await res.text().catch(() => '')
+      if (/response_format|json_object|json mode/i.test(text)) {
+        jsonObject = false
+        try {
+          res = await send()
+        } catch (e) {
+          lastError = e instanceof Error ? `${model}: ${e.message}` : `${model}: request failed`
+          continue
+        }
+      } else {
+        lastError = `AI provider error (${res.status}) on ${model}: ${text}`
+        if (modelUnavailableError(res.status, text)) continue
+        throw new Error('The assistant could not get a reply. Try again shortly.')
+      }
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '')
@@ -131,7 +166,7 @@ export async function chatComplete(
     const json = (await res.json()) as {
       choices?: { message?: { content?: string | null; reasoning?: string | null } }[]
     }
-    const content = extractAssistantText(json)
+    const content = extractAssistantText(json, Boolean(opts.jsonObject))
     if (content) return { content, model }
     lastError = `${model} returned an empty reply`
   }
