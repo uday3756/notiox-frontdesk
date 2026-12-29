@@ -40,7 +40,8 @@ export interface Owner {
   brand_logo_url: string | null
   custom_domain: string | null
   custom_domain_verified: boolean
-  settings: Record<string, unknown>
+  // `{}` rather than `unknown`: server functions reject `unknown` as unserializable.
+  settings: Record<string, {} | null>
 }
 
 export interface OwnerClient {
@@ -123,6 +124,10 @@ export interface OwnerStorefrontLink {
   customDomainVerified?: boolean
   /** Subdomain of the Front Desk virtual domain, e.g. `clinic` → clinic.desk.example.com */
   virtualSubdomain?: string | null
+  /** Google Analytics ID saved with the draft; '' means cleared. */
+  gaMeasurementId?: string
+  /** The ID that was live at the last publish. */
+  publishedGaMeasurementId?: string
 }
 
 /** Resolved domain state handed to the builder's Site Settings panel. */

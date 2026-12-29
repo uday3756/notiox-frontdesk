@@ -278,6 +278,12 @@ export interface SiteConfig {
   /** Square icon for the browser tab; falls back to the logo when absent. */
   faviconUrl?: string
   seo?: { title?: string; description?: string }
+  /** Loaded by the public storefront only, never by the builder preview. */
+  analytics?: { googleMeasurementId?: string }
+}
+
+export function isGaMeasurementId(value: string): boolean {
+  return /^G-[A-Z0-9]{4,20}$/.test(value)
 }
 
 export interface ThemeSummary {
@@ -1233,6 +1239,7 @@ export function sanitizeSiteConfig(
   const seoTitle = text(seo.title)
   const seoDescription = text(seo.description)
   const overrides = themeOverrides(theme.overrides)
+  const gaId = text(asRecord(raw.analytics).googleMeasurementId).trim().toUpperCase()
 
   return retargetPageLinks({
     version: 2,
@@ -1259,6 +1266,7 @@ export function sanitizeSiteConfig(
       ...(seoTitle ? { title: seoTitle } : {}),
       ...(seoDescription ? { description: seoDescription } : {}),
     },
+    ...(isGaMeasurementId(gaId) ? { analytics: { googleMeasurementId: gaId } } : {}),
   })
 }
 

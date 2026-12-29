@@ -1,11 +1,9 @@
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useRouterState } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+import { useDesk } from '~/components/DeskProvider'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { QuickActions } from '~/components/QuickActions'
-import { audienceLabels } from '~/lib/audience'
 import type { FrontdeskFeatureKey } from '~/lib/frontdesk-features'
-import { getAccessToken, signOutOwner } from '~/lib/session'
-import { getBootstrap } from '~/server/data'
 
 const BASE_TABS = [
   { to: '/dashboard', label: 'Home', icon: IconHome, feature: 'dashboard' as const },
@@ -18,6 +16,7 @@ const BASE_TABS = [
   },
   { to: '/tasks', label: 'Assignments', icon: IconTasks, feature: 'tasks' as const },
   { to: '/offerings', label: 'Offerings', icon: IconOffer, feature: 'offerings' as const },
+  { to: '/bookings', label: 'Bookings', icon: IconTicket, feature: 'offerings' as const },
   {
     to: '/storefront',
     label: 'Storefront',
@@ -36,6 +35,20 @@ const BASE_TABS = [
   labelKey?: 'people'
 }>
 
+/** Front Desk: CRM, assignments and bookings; nothing that creates catalog or site content. */
+const DESK_TABS = [
+  { to: '/book', label: 'Book', icon: IconBook, feature: 'offerings' as const },
+  { to: '/bookings', label: 'Bookings', icon: IconTicket, feature: 'offerings' as const },
+  {
+    to: '/clients',
+    labelKey: 'people' as const,
+    label: 'Clients',
+    icon: IconPeople,
+    feature: 'clients' as const,
+  },
+  { to: '/tasks', label: 'Assignments', icon: IconTasks, feature: 'tasks' as const },
+] as const
+
 function tabActive(pathname: string, to: string) {
   if (to === '/dashboard') return pathname === '/dashboard' || pathname === '/'
   return pathname === to || pathname.startsWith(`${to}/`)
@@ -53,59 +66,64 @@ export function AppShell({
   /** Plural label for the people tab (patients, students, …). */
   peopleLabel?: string
 }) {
-  const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const features = useFrontdeskFeatures()
-  const [resolvedPeople, setResolvedPeople] = useState(peopleLabel || 'Clients')
-
-  useEffect(() => {
-    if (peopleLabel) {
-      setResolvedPeople(peopleLabel)
-      return
-    }
-    let cancelled = false
-    ;(async () => {
-      try {
-        const accessToken = await getAccessToken()
-        if (!accessToken || cancelled) return
-        const boot = await getBootstrap({ data: { accessToken } })
-        if (cancelled) return
-        setResolvedPeople(audienceLabels(boot.audience).titlePlural)
-      } catch {
-        /* keep default */
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [peopleLabel])
-
-  async function onSignOut() {
-    await signOutOwner()
-    navigate({ to: '/login' })
-  }
+  const desk = useDesk()
+  const people =
+    peopleLabel || (features.status === 'ready' ? features.session.peopleLabel : 'Clients')
+  const tabs = desk.isDesk ? DESK_TABS : BASE_TABS
 
   return (
     <div className="nx-shell">
       <header className="nx-topbar">
-        <div>
-          <div className="nx-topbar-brand">{brand}</div>
-          {subtitle ? <div className="nx-topbar-sub">{subtitle}</div> : null}
+        <div className="nx-topbar-lead">
+          <div>
+            <div className="nx-topbar-brand">{brand}</div>
+            {subtitle ? <div className="nx-topbar-sub">{subtitle}</div> : null}
+          </div>
+          {desk.role === 'owner' ? (
+            <div className="nx-ins-range nx-mode-switch" role="group" aria-label="Mode">
+              {(
+                [
+                  ['desk', 'Front Desk'],
+                  ['admin', 'Dashboard'],
+                ] as const
+              ).map(([id, label]) => {
+                const active = (id === 'desk') === desk.isDesk
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={active ? 'nx-ins-range-active' : undefined}
+                    aria-pressed={active}
+                    onClick={() => desk.setMode(id)}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
         </div>
-        <button type="button" className="nx-topbar-signout" onClick={onSignOut}>
-          Sign out
-        </button>
+        <div className="nx-topbar-actions">
+          {desk.role === 'staff' ? (
+            <span className="nx-badge nx-badge-active">Front Desk · {desk.staffName}</span>
+          ) : null}
+          <button type="button" className="nx-topbar-signout" onClick={() => void desk.leave()}>
+            {desk.shared ? 'Lock' : 'Sign out'}
+          </button>
+        </div>
       </header>
 
       <main className="nx-main">{children}</main>
 
-      <QuickActions />
+      {desk.isDesk ? null : <QuickActions />}
 
       <nav className="nx-tabbar" aria-label="Primary">
-        {BASE_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const active = tabActive(pathname, tab.to)
           const Icon = tab.icon
-          const label = 'labelKey' in tab && tab.labelKey === 'people' ? resolvedPeople : tab.label
+          const label = 'labelKey' in tab && tab.labelKey === 'people' ? people : tab.label
           const locked =
             (features.status === 'ready' || features.status === 'error') &&
             !features.isEnabled(tab.feature)
@@ -281,6 +299,28 @@ function IconCal({ active }: { active: boolean }) {
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
       <rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} />
       <path d="M8 3v4M16 3v4M4 10h16" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconBook({ active }: { active: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} />
+      <path d="M12 8v8M8 12h8" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconTicket({ active }: { active: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4V7ZM14 7v10"
+        stroke="currentColor"
+        strokeWidth={active ? 2.2 : 1.7}
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }

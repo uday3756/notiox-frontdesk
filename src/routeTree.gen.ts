@@ -10,11 +10,14 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as BookRouteImport } from './routes/book'
+import { Route as BookingsRouteImport } from './routes/bookings'
 import { Route as CalendarRouteImport } from './routes/calendar'
 import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as CodesRouteImport } from './routes/codes'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as EmailRouteImport } from './routes/email'
+import { Route as LockRouteImport } from './routes/lock'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OfferingsRouteImport } from './routes/offerings'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -31,6 +34,16 @@ import { Route as OOwnerIdOfferingIdRouteImport } from './routes/o.$ownerId.$off
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BookRoute = BookRouteImport.update({
+  id: '/book',
+  path: '/book',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BookingsRoute = BookingsRouteImport.update({
+  id: '/bookings',
+  path: '/bookings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CalendarRoute = CalendarRouteImport.update({
@@ -56,6 +69,11 @@ const DashboardRoute = DashboardRouteImport.update({
 const EmailRoute = EmailRouteImport.update({
   id: '/email',
   path: '/email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LockRoute = LockRouteImport.update({
+  id: '/lock',
+  path: '/lock',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -121,11 +139,14 @@ const OOwnerIdOfferingIdRoute = OOwnerIdOfferingIdRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/book': typeof BookRoute
+  '/bookings': typeof BookingsRoute
   '/calendar': typeof CalendarRoute
   '/clients': typeof ClientsRouteWithChildren
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
   '/email': typeof EmailRouteWithChildren
+  '/lock': typeof LockRoute
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
   '/settings': typeof SettingsRoute
@@ -141,9 +162,12 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/book': typeof BookRoute
+  '/bookings': typeof BookingsRoute
   '/calendar': typeof CalendarRoute
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
+  '/lock': typeof LockRoute
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
   '/settings': typeof SettingsRoute
@@ -160,11 +184,14 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/book': typeof BookRoute
+  '/bookings': typeof BookingsRoute
   '/calendar': typeof CalendarRoute
   '/clients': typeof ClientsRouteWithChildren
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
   '/email': typeof EmailRouteWithChildren
+  '/lock': typeof LockRoute
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
   '/settings': typeof SettingsRoute
@@ -182,11 +209,14 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/book'
+    | '/bookings'
     | '/calendar'
     | '/clients'
     | '/codes'
     | '/dashboard'
     | '/email'
+    | '/lock'
     | '/login'
     | '/offerings'
     | '/settings'
@@ -202,9 +232,12 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/book'
+    | '/bookings'
     | '/calendar'
     | '/codes'
     | '/dashboard'
+    | '/lock'
     | '/login'
     | '/offerings'
     | '/settings'
@@ -220,11 +253,14 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/book'
+    | '/bookings'
     | '/calendar'
     | '/clients'
     | '/codes'
     | '/dashboard'
     | '/email'
+    | '/lock'
     | '/login'
     | '/offerings'
     | '/settings'
@@ -241,11 +277,14 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BookRoute: typeof BookRoute
+  BookingsRoute: typeof BookingsRoute
   CalendarRoute: typeof CalendarRoute
   ClientsRoute: typeof ClientsRouteWithChildren
   CodesRoute: typeof CodesRoute
   DashboardRoute: typeof DashboardRoute
   EmailRoute: typeof EmailRouteWithChildren
+  LockRoute: typeof LockRoute
   LoginRoute: typeof LoginRoute
   OfferingsRoute: typeof OfferingsRoute
   SettingsRoute: typeof SettingsRoute
@@ -263,6 +302,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/book': {
+      id: '/book'
+      path: '/book'
+      fullPath: '/book'
+      preLoaderRoute: typeof BookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/bookings': {
+      id: '/bookings'
+      path: '/bookings'
+      fullPath: '/bookings'
+      preLoaderRoute: typeof BookingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/calendar': {
@@ -298,6 +351,13 @@ declare module '@tanstack/react-router' {
       path: '/email'
       fullPath: '/email'
       preLoaderRoute: typeof EmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lock': {
+      id: '/lock'
+      path: '/lock'
+      fullPath: '/lock'
+      preLoaderRoute: typeof LockRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -414,11 +474,14 @@ const EmailRouteWithChildren = EmailRoute._addFileChildren(EmailRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BookRoute: BookRoute,
+  BookingsRoute: BookingsRoute,
   CalendarRoute: CalendarRoute,
   ClientsRoute: ClientsRouteWithChildren,
   CodesRoute: CodesRoute,
   DashboardRoute: DashboardRoute,
   EmailRoute: EmailRouteWithChildren,
+  LockRoute: LockRoute,
   LoginRoute: LoginRoute,
   OfferingsRoute: OfferingsRoute,
   SettingsRoute: SettingsRoute,

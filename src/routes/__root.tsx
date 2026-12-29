@@ -6,6 +6,7 @@ import {
   HeadContent,
   Scripts,
 } from '@tanstack/react-router'
+import { DeskProvider } from '~/components/DeskProvider'
 import { FeaturesProvider } from '~/components/FeaturesProvider'
 import appCss from '../styles/app.css?url'
 
@@ -38,7 +39,9 @@ function RootComponent() {
   return (
     <RootDocument>
       <FeaturesProvider>
-        <Outlet />
+        <DeskProvider>
+          <Outlet />
+        </DeskProvider>
       </FeaturesProvider>
     </RootDocument>
   )

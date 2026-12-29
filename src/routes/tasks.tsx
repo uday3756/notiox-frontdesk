@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
+import { useDesk } from '~/components/DeskProvider'
 import { FeatureGate } from '~/components/FeatureGate'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { dueDateToIso, formatDueDate, isoToDueDate } from '~/lib/assignments'
@@ -151,6 +152,8 @@ function TasksPage() {
   )
   const state = useOwnerQuery(fetchTasks, { requireAuth: true })
   const [tab, setTab] = useState<Tab>('assign')
+  // Front Desk reads and updates assignments; only Admin creates them.
+  const { isDesk } = useDesk()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
   const [lastTaskId, setLastTaskId] = useState<string | null>(null)
@@ -266,16 +269,19 @@ function TasksPage() {
       <header className="nx-asg-hero nx-animate-in">
         <div>
           <span className="nx-asg-kicker">Front Desk · Assignments</span>
-          <h1 className="font-display">Give work, then watch it get done</h1>
+          <h1 className="font-display">
+            {isDesk ? 'What’s been assigned' : 'Give work, then watch it get done'}
+          </h1>
           <p>
-            Send tasks to your {people.plural} for an offering or subject, set a due date, and see who
-            finished.
-            {storage === 'notes' ? ' (Waiting on fd_* migration — saved on your doctor profile until SQL is applied.)' : ''}
+            {isDesk
+              ? `See what each of your ${people.plural} was given and mark work done.`
+              : `Send tasks to your ${people.plural} for an offering or subject, set a due date, and see who finished.`}
+            {!isDesk && storage === 'notes' ? ' (Waiting on fd_* migration — saved on your doctor profile until SQL is applied.)' : ''}
           </p>
         </div>
         <div className="nx-asg-switch" role="tablist" aria-label="Assignments view">
           <button type="button" role="tab" aria-selected={tab === 'assign'} onClick={() => setTab('assign')}>
-            Assign
+            {isDesk ? 'Assigned' : 'Assign'}
           </button>
           <button type="button" role="tab" aria-selected={tab === 'progress'} onClick={() => setTab('progress')}>
             Progress <span className="nx-asg-switch-count">{progress.totals.assigned}</span>
@@ -301,21 +307,23 @@ function TasksPage() {
       {msg && <div className="nx-callout" style={{ marginBottom: '1rem' }}>{msg}</div>}
 
       {tab === 'assign' ? (
-        <div className="nx-asg-layout">
-          <AssignComposer
-            offerings={offerings}
-            topics={topics}
-            clients={clients}
-            people={people}
-            onAssigned={async (taskId) => {
-              setLastTaskId(taskId)
-              await state.reload()
-            }}
-            onViewProgress={(taskTitle) => {
-              showProgress('all')
-              setFilterQuery(taskTitle)
-            }}
-          />
+        <div className={isDesk ? undefined : 'nx-asg-layout'}>
+          {isDesk ? null : (
+            <AssignComposer
+              offerings={offerings}
+              topics={topics}
+              clients={clients}
+              people={people}
+              onAssigned={async (taskId) => {
+                setLastTaskId(taskId)
+                await state.reload()
+              }}
+              onViewProgress={(taskTitle) => {
+                showProgress('all')
+                setFilterQuery(taskTitle)
+              }}
+            />
+          )}
           <AssignedBoard
             tasks={tasks}
             assignments={assignments}
@@ -465,23 +473,25 @@ function TasksPage() {
                             <Icon name="check" /> Done
                           </span>
                         )}
-                        <select
-                          className="nx-asg-select nx-asg-note"
-                          aria-label={`Owner note for ${row.clientName}`}
-                          title="Owner note"
-                          value={row.ownerSignal || ''}
-                          disabled={busy}
-                          onChange={(e) => {
-                            const v = e.target.value
-                            if (!v) patchAssignment({ assignmentId: row.assignmentId, clearOwnerSignal: true })
-                            else patchAssignment({ assignmentId: row.assignmentId, ownerSignal: v as WorkSignal })
-                          }}
-                        >
-                          <option value="">Note: auto</option>
-                          <option value="on_track">Note: on track</option>
-                          <option value="needs_attention">Note: needs attention</option>
-                          <option value="at_risk">Note: at risk</option>
-                        </select>
+                        {isDesk ? null : (
+                          <select
+                            className="nx-asg-select nx-asg-note"
+                            aria-label={`Owner note for ${row.clientName}`}
+                            title="Owner note"
+                            value={row.ownerSignal || ''}
+                            disabled={busy}
+                            onChange={(e) => {
+                              const v = e.target.value
+                              if (!v) patchAssignment({ assignmentId: row.assignmentId, clearOwnerSignal: true })
+                              else patchAssignment({ assignmentId: row.assignmentId, ownerSignal: v as WorkSignal })
+                            }}
+                          >
+                            <option value="">Note: auto</option>
+                            <option value="on_track">Note: on track</option>
+                            <option value="needs_attention">Note: needs attention</option>
+                            <option value="at_risk">Note: at risk</option>
+                          </select>
+                        )}
                       </div>
                     </li>
                   )

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
 import { FeatureGate } from '~/components/FeatureGate'
 import { MissingKeysBanner } from '~/components/MissingKeysBanner'
+import { StaffPanel } from '~/components/StaffPanel'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { AUDIENCE_PRESET_OPTIONS, audienceLabels } from '~/lib/audience'
 import { DNS_SETUP_STEPS } from '~/lib/hostAllowlist'
@@ -596,6 +597,8 @@ function SettingsPage() {
           </p>
         )}
       </section>
+
+      <StaffPanel />
 
       <section className="nx-panel nx-animate-in" style={{ maxWidth: 720, marginBottom: '1rem' }}>
         <h2 className="nx-panel-title">Connect student app</h2>

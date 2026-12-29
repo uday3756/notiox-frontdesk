@@ -464,6 +464,7 @@ export const getPublicOffering = createServerFn({ method: 'GET' })
       sections,
       sessions,
       plans,
+      gaMeasurementId: blob.storefront?.publishedGaMeasurementId || null,
     }
   })
 
