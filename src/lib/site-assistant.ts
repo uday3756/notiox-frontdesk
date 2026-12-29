@@ -1,0 +1,281 @@
+import {
+  FONT_OPTIONS,
+  SITE_COLOR_KEYS,
+  SITE_PALETTES,
+  defaultPage,
+  reindexPages,
+  sanitizeSiteConfig,
+  uniquePageSlug,
+  type Section,
+  type SiteColorKey,
+  type SiteConfig,
+  type SitePopup,
+} from '~/lib/site-config'
+
+const HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
+
+export interface SiteAssistantEdits {
+  paletteId?: string
+  themeId?: string
+  colors?: Partial<Record<SiteColorKey, string>>
+  headingFont?: string
+  bodyFont?: string
+  radius?: string
+  faviconUrl?: string
+  logoUrl?: string
+  shareImageUrl?: string
+  businessName?: string
+  tagline?: string
+  popup?: Partial<Pick<SitePopup, 'enabled' | 'title' | 'description' | 'trigger' | 'delaySeconds'>>
+  addPages?: { title: string }[]
+  sections?: {
+    page?: string
+    sectionId?: string
+    type?: string
+    title?: string
+    heading?: string
+    subtitle?: string
+    textColor?: string
+    backgroundColor?: string
+    align?: 'left' | 'center'
+    fontFamily?: string
+  }[]
+}
+
+function hex(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return HEX.test(trimmed) ? trimmed : null
+}
+
+function shortText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return trimmed.slice(0, max)
+}
+
+function fontValue(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const known = FONT_OPTIONS.find((font) => font.value === trimmed || font.label === trimmed)
+  if (known) return known.value || null
+  if (trimmed.length > 120) return null
+  return trimmed
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+export function siteAssistantSummary(site: SiteConfig): string {
+  const colors = site.theme.overrides?.colors || {}
+  const fonts = site.theme.overrides?.fonts || {}
+  const pages = site.pages.map((page) => {
+    const sections = page.sections
+      .map((section) => {
+        const label =
+          ('title' in section && section.title) ||
+          ('heading' in section && section.heading) ||
+          section.type
+        return `${section.id} ${section.type} “${label}”`
+      })
+      .join('; ')
+    return `- ${page.slug} (${page.title})${page.isHome ? ' home' : ''}: ${sections || 'no sections'}`
+  })
+  return [
+    `Business: ${site.business.name}`,
+    `Tagline: ${site.business.tagline || '(none)'}`,
+    `Logo: ${site.business.logoUrl || '(none)'}`,
+    `Favicon: ${site.faviconUrl || '(falls back to the logo)'}`,
+    `Share image: ${site.seo?.imageUrl || '(none)'}`,
+    `Theme: ${site.theme.id}`,
+    `Colours: ${SITE_COLOR_KEYS.map((key) => `${key}=${colors[key] || 'theme'}`).join(', ')}`,
+    `Fonts: heading=${fonts.heading || 'theme'}, body=${fonts.body || 'theme'}`,
+    `Radius: ${site.theme.overrides?.radius || 'theme'}`,
+    `Pop-up: ${site.popup?.enabled ? 'on' : 'off'} “${site.popup?.title || ''}”`,
+    'Pages:',
+    ...pages,
+    `Palettes: ${SITE_PALETTES.map((palette) => `${palette.id} (${palette.name})`).join(', ')}`,
+  ].join('\n')
+}
+
+export function applySiteAssistantEdits(
+  site: SiteConfig,
+  rawEdits: unknown,
+  opts: { ownerSlug: string; businessName: string; contactEmail: string; timezone?: string },
+): { site: SiteConfig; notes: string[] } {
+  const edits = asRecord(rawEdits) as SiteAssistantEdits
+  const notes: string[] = []
+  let next: SiteConfig = {
+    ...site,
+    business: { ...site.business },
+    theme: { ...site.theme, overrides: site.theme.overrides ? { ...site.theme.overrides } : undefined },
+    pages: site.pages.map((page) => ({ ...page, sections: page.sections.map((section) => ({ ...section })) })),
+    seo: { ...(site.seo || {}) },
+    popup: site.popup ? { ...site.popup } : undefined,
+  }
+
+  const paletteId = shortText(edits.paletteId, 40)
+  const palette = paletteId ? SITE_PALETTES.find((item) => item.id === paletteId) : undefined
+  if (paletteId && !palette) notes.push(`There is no palette called ${paletteId}.`)
+  if (palette) {
+    next.theme.overrides = {
+      ...next.theme.overrides,
+      colors: { ...palette.colors },
+    }
+    notes.push(`Applied the ${palette.name} palette.`)
+  }
+
+  const themeId = shortText(edits.themeId, 40)
+  if (themeId) {
+    next.theme.id = themeId
+    notes.push(`Set the theme to ${themeId}.`)
+  }
+
+  const colorEdits = asRecord(edits.colors)
+  const colors = { ...(next.theme.overrides?.colors || {}) }
+  let colorChanged = false
+  for (const key of SITE_COLOR_KEYS) {
+    const value = hex(colorEdits[key])
+    if (!value) continue
+    colors[key] = value
+    colorChanged = true
+  }
+  if (colorChanged) {
+    next.theme.overrides = { ...next.theme.overrides, colors }
+    notes.push('Updated site colours.')
+  }
+
+  const headingFont = fontValue(edits.headingFont)
+  const bodyFont = fontValue(edits.bodyFont)
+  if (headingFont || bodyFont) {
+    next.theme.overrides = {
+      ...next.theme.overrides,
+      fonts: {
+        ...(next.theme.overrides?.fonts || {}),
+        ...(headingFont ? { heading: headingFont } : {}),
+        ...(bodyFont ? { body: bodyFont } : {}),
+      },
+    }
+    notes.push('Updated typography.')
+  }
+
+  const radius = shortText(edits.radius, 16)
+  if (radius) {
+    next.theme.overrides = { ...next.theme.overrides, radius }
+    notes.push(`Set corner radius to ${radius}.`)
+  }
+
+  const logoUrl = shortText(edits.logoUrl, 500)
+  if (logoUrl) {
+    next.business.logoUrl = logoUrl
+    notes.push('Updated the business logo.')
+  }
+  const faviconUrl = shortText(edits.faviconUrl, 500)
+  if (faviconUrl) {
+    next.faviconUrl = faviconUrl
+    notes.push('Updated the favicon.')
+  }
+  const shareImageUrl = shortText(edits.shareImageUrl, 500)
+  if (shareImageUrl) {
+    next.seo = { ...next.seo, imageUrl: shareImageUrl }
+    notes.push('Updated the share image.')
+  }
+
+  const businessName = shortText(edits.businessName, 80)
+  if (businessName) {
+    next.business.name = businessName
+    notes.push('Updated the business name.')
+  }
+  const tagline = shortText(edits.tagline, 160)
+  if (tagline) {
+    next.business.tagline = tagline
+    notes.push('Updated the tagline.')
+  }
+
+  const popupEdit = asRecord(edits.popup)
+  if (Object.keys(popupEdit).length) {
+    const popup: SitePopup = next.popup ?? {
+      enabled: false,
+      title: '',
+      description: '',
+      trigger: 'delay',
+      delaySeconds: 5,
+      frequency: 'once-per-visitor',
+      dismissible: true,
+    }
+    if (typeof popupEdit.enabled === 'boolean') popup.enabled = popupEdit.enabled
+    const title = shortText(popupEdit.title, 80)
+    if (title) popup.title = title
+    const description = shortText(popupEdit.description, 240)
+    if (description) popup.description = description
+    if (popupEdit.trigger === 'load' || popupEdit.trigger === 'delay') popup.trigger = popupEdit.trigger
+    if (typeof popupEdit.delaySeconds === 'number' && Number.isFinite(popupEdit.delaySeconds)) {
+      popup.delaySeconds = Math.min(120, Math.max(0, Math.round(popupEdit.delaySeconds)))
+    }
+    next.popup = popup
+    notes.push(popup.enabled ? 'Updated the pop-up.' : 'Turned the pop-up off.')
+  }
+
+  const addPages = Array.isArray(edits.addPages) ? edits.addPages : []
+  for (const item of addPages.slice(0, 5)) {
+    const title = shortText(asRecord(item).title, 60)
+    if (!title) continue
+    const page = defaultPage(uniquePageSlug(title, next.pages), title, next.pages.length, false)
+    next.pages = reindexPages([...next.pages, page])
+    notes.push(`Added the page “${page.title}”.`)
+  }
+
+  const sectionEdits = Array.isArray(edits.sections) ? edits.sections : []
+  for (const item of sectionEdits.slice(0, 8)) {
+    const edit = asRecord(item)
+    const pageKey = shortText(edit.page, 80)?.toLowerCase()
+    const page =
+      next.pages.find((entry) => entry.slug === pageKey || entry.title.toLowerCase() === pageKey) ||
+      next.pages.find((entry) => entry.isHome)
+    if (!page) continue
+    const sectionId = shortText(edit.sectionId, 40)
+    const type = shortText(edit.type, 20)
+    const section = page.sections.find(
+      (entry) => (sectionId && entry.id === sectionId) || (!sectionId && type && entry.type === type),
+    )
+    if (!section) {
+      notes.push(`Could not find that section on ${page.title}.`)
+      continue
+    }
+    const patched = { ...section } as Section & {
+      title?: string
+      heading?: string
+      subtitle?: string
+      typography?: Section['typography']
+    }
+    const title = shortText(edit.title, 120)
+    if (title && 'title' in patched) patched.title = title
+    const heading = shortText(edit.heading, 120)
+    if (heading && 'heading' in patched) patched.heading = heading
+    const subtitle = shortText(edit.subtitle, 240)
+    if (subtitle && 'subtitle' in patched) patched.subtitle = subtitle
+    const textColor = hex(edit.textColor)
+    const backgroundColor = hex(edit.backgroundColor)
+    const fontFamily = fontValue(edit.fontFamily)
+    const align = edit.align === 'left' || edit.align === 'center' ? edit.align : undefined
+    if (textColor || backgroundColor || fontFamily || align) {
+      patched.typography = {
+        ...(patched.typography || {}),
+        ...(textColor ? { textColor } : {}),
+        ...(backgroundColor ? { backgroundColor } : {}),
+        ...(fontFamily ? { family: fontFamily } : {}),
+        ...(align ? { align } : {}),
+      }
+    }
+    page.sections = page.sections.map((entry) => (entry.id === section.id ? patched : entry))
+    notes.push(`Updated a section on ${page.title}.`)
+  }
+
+  return {
+    site: sanitizeSiteConfig(next, opts),
+    notes,
+  }
+}

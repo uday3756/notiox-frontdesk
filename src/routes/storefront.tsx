@@ -4,6 +4,7 @@ import { AppShell } from '~/components/AppShell'
 import { FeatureGate } from '~/components/FeatureGate'
 import { StorefrontBuilder } from '~/components/storefront/builder-layout'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
+import { registerSiteDraftBridge } from '~/lib/site-draft-bridge'
 import { getAccessToken } from '~/lib/session'
 import {
   siteFingerprint,
@@ -71,6 +72,16 @@ function StorefrontRoute() {
 
   const setSite = useCallback((mutate: (site: SiteConfig) => SiteConfig) => {
     setDraft((current) => (current ? mutate(current) : current))
+  }, [])
+
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+  useEffect(() => {
+    registerSiteDraftBridge({
+      getSite: () => draftRef.current,
+      applySite: (site) => setDraft(site),
+    })
+    return () => registerSiteDraftBridge(null)
   }, [])
 
   const reloadPreview = useCallback(() => setPreviewKey((key) => key + 1), [])

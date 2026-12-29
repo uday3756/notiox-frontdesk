@@ -12,7 +12,9 @@ import {
   FALLBACK_THEMES,
   FONT_OPTIONS,
   SITE_COLOR_KEYS,
+  SITE_COLOR_LABELS,
   SITE_KIND_LABELS,
+  SITE_PALETTES,
   SITE_OFFERING_KINDS,
   SITE_OFFERING_UNITS,
   formatSitePrice,
@@ -59,8 +61,8 @@ export interface SiteSettingsProps {
 }
 
 /**
- * Site-wide settings, modelled on Omnify's "Site Settings": brand assets,
- * domain, live-site theme, the offering catalog, and the pop-up.
+ * Site-wide settings: brand assets, domain, colours and type, the offering
+ * catalog, and the pop-up.
  */
 export function SiteSettings(props: SiteSettingsProps) {
   const { tab, setTab } = props
@@ -116,7 +118,8 @@ function BrandSettings({ site, setSite, onUpload, pages, onSelect }: SiteSetting
         }
       />
       <MediaField
-        label="Logo"
+        label="Business logo"
+        imagesOnly
         media={
           site.business.logoUrl
             ? { type: 'image', url: site.business.logoUrl, alt: site.business.name }
@@ -133,31 +136,51 @@ function BrandSettings({ site, setSite, onUpload, pages, onSelect }: SiteSetting
         }
         onUpload={onUpload}
       />
-      <TwoCol>
-        <Field
-          label="Logo text"
-          value={site.business.logoText}
-          maxLength={4}
-          placeholder="AB"
-          hint="Used when there is no logo image."
-          onChange={(logoText) =>
-            setSite((current) => ({ ...current, business: { ...current.business, logoText } }))
-          }
-        />
-        <Field
-          label="Favicon URL"
-          type="url"
-          value={site.faviconUrl || ''}
-          placeholder="https://…/icon.png"
-          hint="Square PNG, at least 64×64. Falls back to the logo."
-          onChange={(faviconUrl) =>
-            setSite((current) => ({
-              ...current,
-              faviconUrl: faviconUrl.trim() || undefined,
-            }))
-          }
-        />
-      </TwoCol>
+      <p className="nx-store-hint">Shown in the site header. A wide logo works best.</p>
+      <Field
+        label="Logo text"
+        value={site.business.logoText}
+        maxLength={4}
+        placeholder="AB"
+        hint="Used in the header when there is no logo image."
+        onChange={(logoText) =>
+          setSite((current) => ({ ...current, business: { ...current.business, logoText } }))
+        }
+      />
+      <MediaField
+        label="Favicon"
+        imagesOnly
+        media={
+          site.faviconUrl ? { type: 'image', url: site.faviconUrl, alt: 'Favicon' } : undefined
+        }
+        onChange={(media) =>
+          setSite((current) => ({
+            ...current,
+            faviconUrl: media?.url || undefined,
+          }))
+        }
+        onUpload={onUpload}
+      />
+      <p className="nx-store-hint">Square image for the browser tab. Falls back to the logo.</p>
+      <MediaField
+        label="Share image"
+        imagesOnly
+        media={
+          site.seo?.imageUrl
+            ? { type: 'image', url: site.seo.imageUrl, alt: 'Share image' }
+            : undefined
+        }
+        onChange={(media) =>
+          setSite((current) => ({
+            ...current,
+            seo: { ...current.seo, imageUrl: media?.url || undefined },
+          }))
+        }
+        onUpload={onUpload}
+      />
+      <p className="nx-store-hint">
+        Picture shown when someone shares your site link. Falls back to the logo.
+      </p>
       <h3 className="nx-inspector-group-title">Contact</h3>
       <TwoCol>
         <Field
@@ -373,13 +396,48 @@ function ThemeSettings({ site, setSite, themes }: SiteSettingsProps) {
         ))}
       </div>
 
+      <h3 className="nx-inspector-group-title">Colour palette</h3>
+      <p className="nx-store-hint">Pick a palette, then adjust any colour below.</p>
+      <div className="nx-store-palettes">
+        {SITE_PALETTES.map((palette) => {
+          const active = SITE_COLOR_KEYS.every((key) => overrides.colors?.[key] === palette.colors[key])
+          return (
+            <button
+              key={palette.id}
+              type="button"
+              className={`nx-store-palette ${active ? 'nx-store-palette-active' : ''}`}
+              onClick={() =>
+                setSite((current) => ({
+                  ...current,
+                  theme: {
+                    ...current.theme,
+                    overrides: {
+                      ...current.theme.overrides,
+                      colors: { ...palette.colors },
+                    },
+                  },
+                }))
+              }
+            >
+              <span className="nx-store-palette-swatches" aria-hidden>
+                {(['background', 'primary', 'accent', 'text'] as const).map((key) => (
+                  <span key={key} style={{ background: palette.colors[key] }} />
+                ))}
+              </span>
+              <span className="nx-store-palette-name">{palette.name}</span>
+              <span className="nx-store-hint">{palette.description}</span>
+            </button>
+          )
+        })}
+      </div>
+
       <h3 className="nx-inspector-group-title">Colours</h3>
       <div className="nx-store-colors">
         {SITE_COLOR_KEYS.map((key) => {
           const value = overrides.colors?.[key]
           return (
             <div key={key} className="nx-store-color">
-              <label className="nx-label">{key}</label>
+              <label className="nx-label">{SITE_COLOR_LABELS[key]}</label>
               <div className="nx-store-color-row">
                 <input
                   type="color"

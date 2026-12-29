@@ -156,11 +156,13 @@ export function MediaField({
   media,
   onChange,
   onUpload,
+  imagesOnly = false,
 }: {
   label: string
   media: { type: 'image' | 'video'; url: string; alt: string; posterUrl?: string } | undefined
   onChange: (media: { type: 'image' | 'video'; url: string; alt: string; posterUrl?: string } | undefined) => void
   onUpload: (file: File) => Promise<{ url: string; type: 'image' | 'video' }>
+  imagesOnly?: boolean
 }) {
   const id = useId()
   const [busy, setBusy] = useState(false)
@@ -172,7 +174,12 @@ export function MediaField({
     setError(null)
     try {
       const uploaded = await onUpload(file)
-      onChange({ type: uploaded.type, url: uploaded.url, alt: media?.alt || '' })
+      if (imagesOnly && uploaded.type !== 'image') throw new Error('Upload an image.')
+      onChange({
+        type: imagesOnly ? 'image' : uploaded.type,
+        url: uploaded.url,
+        alt: media?.alt || '',
+      })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Upload failed')
     } finally {
@@ -196,7 +203,7 @@ export function MediaField({
               <input
                 id={id}
                 type="file"
-                accept="image/*,video/mp4,video/webm"
+                accept={imagesOnly ? 'image/*' : 'image/*,video/mp4,video/webm'}
                 disabled={busy}
                 onChange={(e) => void pick(e.target.files?.[0] ?? null)}
               />
@@ -212,11 +219,15 @@ export function MediaField({
         </div>
       ) : (
         <label className="nx-store-drop">
-          <span>{busy ? 'Uploading…' : 'Upload an image or video'}</span>
-          <span className="nx-store-hint">JPG, PNG, WebP, AVIF, GIF, MP4 or WebM · up to 12 MB</span>
+          <span>{busy ? 'Uploading…' : imagesOnly ? 'Upload an image' : 'Upload an image or video'}</span>
+          <span className="nx-store-hint">
+            {imagesOnly
+              ? 'JPG, PNG, WebP, AVIF or GIF · up to 12 MB'
+              : 'JPG, PNG, WebP, AVIF, GIF, MP4 or WebM · up to 12 MB'}
+          </span>
           <input
             type="file"
-            accept="image/*,video/mp4,video/webm"
+            accept={imagesOnly ? 'image/*' : 'image/*,video/mp4,video/webm'}
             disabled={busy}
             onChange={(e) => void pick(e.target.files?.[0] ?? null)}
           />

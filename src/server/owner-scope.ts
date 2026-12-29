@@ -115,8 +115,11 @@ export async function loadOwnerClients(
   })
 }
 
-export async function loadOwnerCodes(doctorId: string, accessToken: string): Promise<OwnerCode[]> {
-  const db = createOwnerSupabase(accessToken)
+export async function loadOwnerCodes(
+  doctorId: string,
+  accessToken: string,
+  db: SupabaseClient = createOwnerSupabase(accessToken),
+): Promise<OwnerCode[]> {
   const { data, error } = await db
     .from('referral_codes')
     .select('id, code, doctor_id, active, campaign, created_at')

@@ -277,7 +277,7 @@ export interface SiteConfig {
   popup?: SitePopup
   /** Square icon for the browser tab; falls back to the logo when absent. */
   faviconUrl?: string
-  seo?: { title?: string; description?: string }
+  seo?: { title?: string; description?: string; imageUrl?: string }
   /** Loaded by the public storefront only, never by the builder preview. */
   analytics?: { googleMeasurementId?: string }
 }
@@ -367,6 +367,88 @@ export const SITE_COLOR_KEYS: SiteColorKey[] = [
   'primaryText',
   'accent',
   'border',
+]
+
+export const SITE_COLOR_LABELS: Record<SiteColorKey, string> = {
+  background: 'Page background',
+  surface: 'Cards and panels',
+  text: 'Main text',
+  muted: 'Secondary text',
+  primary: 'Buttons',
+  primaryText: 'Button text',
+  accent: 'Accent',
+  border: 'Borders',
+}
+
+export interface SitePalette {
+  id: string
+  name: string
+  description: string
+  colors: Record<SiteColorKey, string>
+}
+
+/** One-click palettes for coaching and clinic sites. Owners can still edit each colour. */
+export const SITE_PALETTES: SitePalette[] = [
+  {
+    id: 'warm-paper',
+    name: 'Warm paper',
+    description: 'Soft cream and ink, for coaching studios.',
+    colors: {
+      background: '#fbf7f2',
+      surface: '#ffffff',
+      text: '#1f1a17',
+      muted: '#6f675f',
+      primary: '#9a4d32',
+      primaryText: '#fffaf6',
+      accent: '#c4a484',
+      border: '#e7ddd2',
+    },
+  },
+  {
+    id: 'calm-clinic',
+    name: 'Calm clinic',
+    description: 'Quiet blue and white, for clinics.',
+    colors: {
+      background: '#f4f8fb',
+      surface: '#ffffff',
+      text: '#163044',
+      muted: '#5d7384',
+      primary: '#1f6f8b',
+      primaryText: '#f7fcfe',
+      accent: '#7eb6c9',
+      border: '#d5e3ea',
+    },
+  },
+  {
+    id: 'soft-sage',
+    name: 'Soft sage',
+    description: 'Green and warm grey, for education coaches.',
+    colors: {
+      background: '#f5f7f3',
+      surface: '#ffffff',
+      text: '#1c2820',
+      muted: '#5f6d64',
+      primary: '#2f6b4f',
+      primaryText: '#f6fbf8',
+      accent: '#b7c9a8',
+      border: '#dce4d8',
+    },
+  },
+  {
+    id: 'deep-ink',
+    name: 'Deep ink',
+    description: 'Dark ground with a clear light button.',
+    colors: {
+      background: '#14181d',
+      surface: '#1d242c',
+      text: '#f4f1ea',
+      muted: '#b7c0c8',
+      primary: '#e7c27a',
+      primaryText: '#1a140c',
+      accent: '#8fb4c4',
+      border: '#2c3640',
+    },
+  },
 ]
 
 export const SITE_KIND_LABELS: Record<SiteOfferingKind, string> = {
@@ -1238,6 +1320,7 @@ export function sanitizeSiteConfig(
   const logoUrl = text(business.logoUrl)
   const seoTitle = text(seo.title)
   const seoDescription = text(seo.description)
+  const seoImage = text(seo.imageUrl)
   const overrides = themeOverrides(theme.overrides)
   const gaId = text(asRecord(raw.analytics).googleMeasurementId).trim().toUpperCase()
 
@@ -1265,6 +1348,7 @@ export function sanitizeSiteConfig(
     seo: {
       ...(seoTitle ? { title: seoTitle } : {}),
       ...(seoDescription ? { description: seoDescription } : {}),
+      ...(seoImage ? { imageUrl: seoImage } : {}),
     },
     ...(isGaMeasurementId(gaId) ? { analytics: { googleMeasurementId: gaId } } : {}),
   })

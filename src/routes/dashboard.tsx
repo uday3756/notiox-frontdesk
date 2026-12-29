@@ -19,10 +19,10 @@ import {
 } from '~/lib/insights-stats'
 import { formatPlanPrice } from '~/lib/offering-format'
 import { premiumPlanLabel } from '~/lib/premium'
-import { getAccessToken } from '~/lib/session'
 import { ROLE_LABELS } from '~/lib/types'
+import { AssistantChat } from '~/components/AssistantChat'
 import { getBootstrap } from '~/server/data'
-import { askAssistant, getInsights } from '~/server/insights'
+import { getInsights } from '~/server/insights'
 
 export const Route = createFileRoute('/dashboard')({
   component: () => (
@@ -39,16 +39,6 @@ type RosterFilter =
   | null
 
 const CODE_PALETTE = ['#0d9488', '#3b82f6', '#8b5cf6', '#ec4899', '#f59e0b']
-
-const SUGGESTIONS = [
-  'Summarize my practice this month',
-  'Write a warm welcome message for a new client',
-  'Who has overdue work, and what do they owe?',
-  'Which offerings have no plan attached?',
-  "What's on my calendar this week?",
-]
-
-type ChatTurn = { role: 'user' | 'assistant'; content: string; model?: string }
 
 function DashboardPage() {
   const fetchAll = useCallback(async (accessToken: string | undefined) => {
@@ -484,161 +474,9 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
 }
 
 function AssistantCard() {
-  const [turns, setTurns] = useState<ChatTurn[]>([])
-  const [draft, setDraft] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [copied, setCopied] = useState<number | null>(null)
-  const listRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLTextAreaElement>(null)
-
-  useEffect(() => {
-    const el = listRef.current
-    if (el) el.scrollTop = el.scrollHeight
-  }, [turns, busy])
-
-  async function send(history: ChatTurn[]) {
-    setBusy(true)
-    setError(null)
-    try {
-      const accessToken = (await getAccessToken()) || undefined
-      const res = await askAssistant({
-        data: {
-          accessToken,
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          messages: history.map(({ role, content }) => ({ role, content: content.slice(0, 4000) })).slice(-20),
-        },
-      })
-      setTurns([...history, { role: 'assistant', content: res.reply, model: res.model }])
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'The assistant could not answer')
-    } finally {
-      setBusy(false)
-      inputRef.current?.focus()
-    }
-  }
-
-  function ask(text: string) {
-    const q = text.trim()
-    if (!q || busy) return
-    const history: ChatTurn[] = [...turns, { role: 'user', content: q }]
-    setTurns(history)
-    setDraft('')
-    void send(history)
-  }
-
-  const lastModel = [...turns].reverse().find((t) => t.model)?.model
-
   return (
-    <section className="nx-panel nx-ai nx-animate-in" aria-label="AI assistant" aria-busy={busy}>
-      <div className="nx-ai-head">
-        <div>
-          <h2 className="nx-panel-title" style={{ margin: 0 }}>
-            Assistant
-          </h2>
-          <p className="nx-panel-muted" style={{ margin: 0 }}>
-            Ask about your people, offerings, tasks and calendar, or get help writing messages.
-          </p>
-        </div>
-        <div className="nx-ai-head-meta">
-          {lastModel ? <span className="nx-ai-model">{lastModel}</span> : null}
-          {turns.length > 0 && (
-            <button
-              type="button"
-              className="nx-btn nx-btn-ghost"
-              disabled={busy}
-              onClick={() => {
-                setTurns([])
-                setError(null)
-                inputRef.current?.focus()
-              }}
-            >
-              New chat
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div ref={listRef} className="nx-ai-log" aria-live="polite">
-        {turns.length === 0 && !busy ? (
-          <div className="nx-ai-empty">
-            {SUGGESTIONS.map((q) => (
-              <button key={q} type="button" className="nx-ai-suggest" onClick={() => ask(q)}>
-                {q}
-              </button>
-            ))}
-          </div>
-        ) : (
-          turns.map((t, i) => (
-            <div key={i} className={`nx-ai-msg nx-ai-${t.role}`}>
-              <div className="nx-ai-bubble">{t.content}</div>
-              {t.role === 'assistant' && (
-                <button
-                  type="button"
-                  className="nx-ai-copy"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(t.content).then(() => {
-                      setCopied(i)
-                      window.setTimeout(() => setCopied((c) => (c === i ? null : c)), 1500)
-                    })
-                  }}
-                >
-                  {copied === i ? 'Copied' : 'Copy'}
-                </button>
-              )}
-            </div>
-          ))
-        )}
-        {busy && (
-          <div className="nx-ai-msg nx-ai-assistant">
-            <div className="nx-ai-bubble nx-ai-typing" aria-label="Thinking">
-              <span />
-              <span />
-              <span />
-            </div>
-          </div>
-        )}
-        {error && (
-          <div className="nx-ai-error" role="alert">
-            {error}
-            <button type="button" className="nx-btn nx-btn-ghost" onClick={() => void send(turns)} disabled={busy}>
-              Try again
-            </button>
-          </div>
-        )}
-      </div>
-
-      <form
-        className="nx-ai-compose"
-        onSubmit={(e) => {
-          e.preventDefault()
-          ask(draft)
-        }}
-      >
-        <textarea
-          ref={inputRef}
-          className="nx-input"
-          rows={2}
-          placeholder="Message the assistant…  (Enter to send, Shift+Enter for a new line)"
-          aria-label="Message the assistant"
-          value={draft}
-          maxLength={4000}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              ask(draft)
-            }
-          }}
-        />
-        <button type="submit" className="nx-btn nx-btn-primary" disabled={busy || !draft.trim()}>
-          Send
-        </button>
-      </form>
-      <p className="nx-ai-note">
-        Answers from your own practice data: people, offerings, plans, tasks and calendar. Emails and private notes
-        are never shared.
-      </p>
+    <section className="nx-panel nx-ai nx-animate-in" aria-label="AI assistant">
+      <AssistantChat />
     </section>
   )
 }
