@@ -15,11 +15,12 @@ import {
   assistantBubbleText,
   completeSiteEdits,
   isMachinePayload,
+  knownSectionType,
   parseAssistantPayload,
   sectionAddsFromRequest,
 } from '../src/lib/assistant-reply.ts'
 import { applySiteAssistantEdits } from '../src/lib/site-assistant.ts'
-import { defaultSiteConfig } from '../src/lib/site-config.ts'
+import { defaultSection, defaultSiteConfig, sanitizeSiteConfig } from '../src/lib/site-config.ts'
 import { readFileSync } from 'node:fs'
 import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '../src/lib/desk.ts'
 import {
@@ -262,6 +263,91 @@ check('envelope JSON still yields a plain reply', () => {
   )
   assert.equal(parsed.reply, 'Added a hero and a contact section to Workshops.')
   assert.ok(parsed.edits)
+})
+
+check('imageCode defaults and sanitize round-trip keep the pasted code as text', () => {
+  const defaults = defaultSection('imageCode', 'image-code-1')
+  assert.equal(defaults.type, 'imageCode')
+  assert.equal(defaults.heading, 'Share this code')
+  assert.equal(defaults.code, '')
+  assert.equal(defaults.copyLabel, 'Copy code')
+
+  const pasted = '  <script>alert(1)</script>\nSAVE20  '
+  const htmlHeading = `${'H'.repeat(130)}`
+  const longCode = `${'x'.repeat(4010)}`
+  const site = defaultSiteConfig(siteOpts)
+  site.pages[0].sections.push({
+    id: 'image-code-keep',
+    type: 'imageCode',
+    heading: htmlHeading,
+    code: pasted,
+    copyLabel: '   ',
+    media: { type: 'image', url: 'https://cdn.example.com/share.png', alt: 'Share card' },
+  })
+  site.pages[0].sections.push({
+    id: 'image-code-long',
+    type: 'imageCode',
+    heading: 'Share this code',
+    code: longCode,
+    copyLabel: `${'Copy '.repeat(12)}`,
+  })
+  site.pages[0].sections.push({
+    id: 'hero-keep',
+    type: 'hero',
+    title: 'Keep this hero',
+  })
+
+  const clean = sanitizeSiteConfig(site, siteOpts)
+  const kept = clean.pages[0].sections.find((section) => section.id === 'image-code-keep')
+  const long = clean.pages[0].sections.find((section) => section.id === 'image-code-long')
+  const hero = clean.pages[0].sections.find((section) => section.id === 'hero-keep')
+
+  assert.equal(kept?.type, 'imageCode')
+  assert.equal(kept && 'code' in kept ? kept.code : '', '<script>alert(1)</script>\nSAVE20')
+  assert.equal(kept && 'heading' in kept ? kept.heading : '', 'H'.repeat(120))
+  assert.equal(kept && 'copyLabel' in kept ? kept.copyLabel : '', 'Copy code')
+  assert.deepEqual(kept?.media, {
+    type: 'image',
+    url: 'https://cdn.example.com/share.png',
+    alt: 'Share card',
+  })
+  assert.equal(long?.type, 'imageCode')
+  assert.equal(long && 'code' in long ? long.code.length : 0, 4000)
+  assert.equal(long && 'copyLabel' in long ? long.copyLabel?.length : 0, 40)
+  assert.equal(hero?.type, 'hero')
+  assert.equal(hero && 'title' in hero ? hero.title : '', 'Keep this hero')
+
+  const again = sanitizeSiteConfig(clean, siteOpts)
+  const roundTrip = again.pages[0].sections.find((section) => section.id === 'image-code-keep')
+  assert.equal(roundTrip?.type, 'imageCode')
+  assert.equal(roundTrip && 'code' in roundTrip ? roundTrip.code : '', '<script>alert(1)</script>\nSAVE20')
+})
+
+check('assistant can add imageCode and request parsing recognizes the label', () => {
+  assert.equal(knownSectionType('imageCode'), 'imageCode')
+  assert.equal(knownSectionType('Image + code'), 'imageCode')
+  const site = workshopsSite()
+  assert.deepEqual(sectionAddsFromRequest('Add an image + code section to the Workshops page', site.pages), [
+    { page: 'Workshops', type: 'imageCode' },
+  ])
+  const result = applySiteAssistantEdits(
+    site,
+    {
+      addSections: [
+        {
+          page: 'Workshops',
+          type: 'imageCode',
+          heading: 'Share this code',
+          code: 'FOCUS-10',
+          copyLabel: 'Copy code',
+        },
+      ],
+    },
+    siteOpts,
+  )
+  const next = result.site.pages.find((page) => page.slug === 'workshops')
+  assert.equal(next?.sections[0]?.type, 'imageCode')
+  assert.equal(next?.sections[0] && 'code' in next.sections[0] ? next.sections[0].code : '', 'FOCUS-10')
 })
 
 console.log('All assistant AI checks passed.')

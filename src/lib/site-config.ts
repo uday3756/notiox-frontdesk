@@ -38,6 +38,7 @@ export type SectionType =
   | 'cta'
   | 'columns'
   | 'imageText'
+  | 'imageCode'
   | 'contact'
 
 export interface Media {
@@ -165,6 +166,13 @@ export interface ImageTextSection extends SectionCommon {
   primaryButton?: LinkTarget
 }
 
+export interface ImageCodeSection extends SectionCommon {
+  type: 'imageCode'
+  heading?: string
+  code: string
+  copyLabel?: string
+}
+
 export interface ContactSection extends SectionCommon {
   type: 'contact'
   heading?: string
@@ -188,6 +196,7 @@ export type Section =
   | CtaSection
   | ColumnsSection
   | ImageTextSection
+  | ImageCodeSection
   | ContactSection
 
 export interface Page {
@@ -304,6 +313,7 @@ export const SECTION_TYPES: SectionType[] = [
   'cta',
   'columns',
   'imageText',
+  'imageCode',
   'contact',
 ]
 
@@ -315,6 +325,7 @@ export const SECTION_LABELS: Record<SectionType, string> = {
   cta: 'CTA banner',
   columns: 'Columns',
   imageText: 'Image + text',
+  imageCode: 'Image + code',
   contact: 'Contact',
 }
 
@@ -326,6 +337,7 @@ export const SECTION_HINTS: Record<SectionType, string> = {
   cta: 'A band or card with a headline and one or two buttons.',
   columns: 'One to three columns, each with media, text and a button.',
   imageText: 'An image or video beside a heading, body and signature.',
+  imageCode: 'An image with a code visitors can copy. The code is shown as text, not run.',
   contact: 'Contact details plus an optional message form.',
 }
 
@@ -864,6 +876,23 @@ function imageTextSection(raw: Record<string, unknown>, id: string): ImageTextSe
   } as ImageTextSection
 }
 
+function clipped(value: unknown, max: number): string {
+  return text(value).slice(0, max)
+}
+
+function imageCodeSection(raw: Record<string, unknown>, id: string): ImageCodeSection {
+  const heading = clipped(raw.heading, 120)
+  const copyLabel = clipped(raw.copyLabel, 40)
+  return {
+    id,
+    type: 'imageCode',
+    code: clipped(raw.code, 4000),
+    copyLabel: copyLabel || 'Copy code',
+    ...commonOut(raw),
+    ...(heading ? { heading } : {}),
+  } as ImageCodeSection
+}
+
 function contactSection(raw: Record<string, unknown>, id: string): ContactSection {
   const detailsRaw = asRecord(raw.details)
   const formRaw = asRecord(raw.form)
@@ -941,6 +970,8 @@ export function normalizeSection(
       return columnsSection(raw, id)
     case 'imageText':
       return imageTextSection(raw, id)
+    case 'imageCode':
+      return imageCodeSection(raw, id)
     case 'contact':
       return contactSection(raw, id)
   }
@@ -1211,6 +1242,14 @@ export function defaultSection(type: SectionType, id = newId(type)): Section {
         body: 'Tell people who you are and how you work.',
         bullets: [],
         imagePosition: 'left',
+      }
+    case 'imageCode':
+      return {
+        ...base,
+        type: 'imageCode',
+        heading: 'Share this code',
+        code: '',
+        copyLabel: 'Copy code',
       }
     case 'contact':
       return {
