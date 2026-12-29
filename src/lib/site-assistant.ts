@@ -1,10 +1,11 @@
+import { knownSectionType } from '~/lib/assistant-reply'
 import {
   FONT_OPTIONS,
-  SECTION_TYPES,
   SITE_COLOR_KEYS,
   SITE_PALETTES,
   defaultPage,
   defaultSection,
+  pageSlugify,
   reindexPages,
   sanitizeSiteConfig,
   uniquePageSlug,
@@ -88,10 +89,43 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
 
+function asList(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value
+  if (value && typeof value === 'object') return [value]
+  return []
+}
+
+function pageKeyFrom(edit: Record<string, unknown>): string | null {
+  return shortText(edit.page, 80) || shortText(edit.pageTitle, 80) || shortText(edit.slug, 80)
+}
+
 function findPage(site: SiteConfig, pageKey: string | null) {
   if (!pageKey) return site.pages.find((entry) => entry.isHome) || site.pages[0]
-  const key = pageKey.toLowerCase()
-  return site.pages.find((entry) => entry.slug === key || entry.title.toLowerCase() === key)
+  const key = pageKey
+    .toLowerCase()
+    .replace(/["“”']/g, '')
+    .replace(/\s+page$/, '')
+    .trim()
+  const slug = pageSlugify(key)
+  return site.pages.find(
+    (entry) =>
+      entry.slug === key ||
+      entry.slug === slug ||
+      entry.title.toLowerCase() === key ||
+      entry.title.toLowerCase() === pageKey.toLowerCase(),
+  )
+}
+
+function addSectionToPage(
+  page: SiteConfig['pages'][number],
+  type: SectionType,
+  edit: Record<string, unknown>,
+  notes: string[],
+) {
+  let section = defaultSection(type)
+  section = patchSection(section, edit)
+  page.sections = [...page.sections, section]
+  notes.push(`Added a ${type} section to ${page.title}.`)
 }
 
 function sectionLabel(section: Section) {
@@ -299,7 +333,7 @@ export function applySiteAssistantEdits(
     notes.push(popup.enabled ? 'Updated the pop-up.' : 'Turned the pop-up off.')
   }
 
-  const addPages = Array.isArray(edits.addPages) ? edits.addPages : []
+  const addPages = asList(edits.addPages)
   for (const item of addPages.slice(0, 5)) {
     const title = shortText(asRecord(item).title, 60)
     if (!title) continue
@@ -308,10 +342,10 @@ export function applySiteAssistantEdits(
     notes.push(`Added the page “${page.title}”.`)
   }
 
-  const updatePages = Array.isArray(edits.updatePages) ? edits.updatePages : []
+  const updatePages = asList(edits.updatePages)
   for (const item of updatePages.slice(0, 5)) {
     const edit = asRecord(item)
-    const key = shortText(edit.page, 80)
+    const key = pageKeyFrom(edit)
     const page = key ? findPage(next, key) : undefined
     if (!page) {
       notes.push(`Could not find the page ${key || ''}.`.trim())
@@ -331,9 +365,9 @@ export function applySiteAssistantEdits(
     }
   }
 
-  const removePages = Array.isArray(edits.removePages) ? edits.removePages : []
+  const removePages = asList(edits.removePages)
   for (const item of removePages.slice(0, 5)) {
-    const key = shortText(asRecord(item).page, 80)
+    const key = pageKeyFrom(asRecord(item))
     const page = key ? findPage(next, key) : undefined
     if (!page) {
       notes.push(`Could not find the page ${key || ''}.`.trim())
@@ -352,37 +386,34 @@ export function applySiteAssistantEdits(
     )
   }
 
-  const addSections = Array.isArray(edits.addSections) ? edits.addSections : []
+  const addSections = asList(edits.addSections)
   for (const item of addSections.slice(0, 5)) {
     const edit = asRecord(item)
-    const type = shortText(edit.type, 20)
-    if (!type || !SECTION_TYPES.includes(type as SectionType)) {
+    const type = knownSectionType(edit.type)
+    if (!type) {
       notes.push('That section type is not available.')
       continue
     }
-    const pageKey = shortText(edit.page, 80)
+    const pageKey = pageKeyFrom(edit)
     const page = findPage(next, pageKey)
     if (!page) {
       notes.push(`Could not find the page ${pageKey || ''}.`.trim())
       continue
     }
-    let section = defaultSection(type as SectionType)
-    section = patchSection(section, edit)
-    page.sections = [...page.sections, section]
-    notes.push(`Added a ${type} section to ${page.title}.`)
+    addSectionToPage(page, type, edit, notes)
   }
 
-  const removeSections = Array.isArray(edits.removeSections) ? edits.removeSections : []
+  const removeSections = asList(edits.removeSections)
   for (const item of removeSections.slice(0, 5)) {
     const edit = asRecord(item)
-    const pageKey = shortText(edit.page, 80)
+    const pageKey = pageKeyFrom(edit)
     const page = findPage(next, pageKey)
     if (!page) {
       notes.push(`Could not find the page ${pageKey || ''}.`.trim())
       continue
     }
     const sectionId = shortText(edit.sectionId, 40)
-    const type = shortText(edit.type, 20)
+    const type = knownSectionType(edit.type)
     if (!sectionId && !type) {
       notes.push(`Name the section to remove from ${page.title}.`)
       continue
@@ -395,21 +426,26 @@ export function applySiteAssistantEdits(
     else notes.push(`Could not find that section on ${page.title}.`)
   }
 
-  const sectionEdits = Array.isArray(edits.sections) ? edits.sections : []
+  const sectionEdits = asList(edits.sections)
   for (const item of sectionEdits.slice(0, 8)) {
     const edit = asRecord(item)
-    const pageKey = shortText(edit.page, 80)
+    const pageKey = pageKeyFrom(edit)
     const page = findPage(next, pageKey)
     if (!page) {
       notes.push(`Could not find the page ${pageKey || ''}.`.trim())
       continue
     }
     const sectionId = shortText(edit.sectionId, 40)
-    const type = shortText(edit.type, 20)
+    const type = knownSectionType(edit.type)
     const section = page.sections.find(
       (entry) => (sectionId && entry.id === sectionId) || (!sectionId && type && entry.type === type),
     )
     if (!section) {
+      // A new page starts empty, so a typed section edit creates that section.
+      if (!sectionId && type) {
+        addSectionToPage(page, type, edit, notes)
+        continue
+      }
       notes.push(`Could not find that section on ${page.title}.`)
       continue
     }
