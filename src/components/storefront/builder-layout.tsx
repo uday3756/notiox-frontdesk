@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { MoreToggle } from '~/components/MoreToggle'
 import { Inspector } from '~/components/storefront/inspector'
 import { LayerTree, type Selection } from '~/components/storefront/layer-tree'
 import { SiteSettings, type SettingsTab } from '~/components/storefront/site-settings'
@@ -84,6 +85,8 @@ export function StorefrontBuilder(props: BuilderProps) {
   })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('brand')
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [moreTool, setMoreTool] = useState<'layers' | 'settings' | 'domains' | 'sync' | 'preview'>('layers')
   const [viewport, setViewport] = useState<Viewport>('desktop')
   const [previewKey, setPreviewKey] = useState(0)
   const [domains, setDomains] = useState<StorefrontDomains>(props.domains)
@@ -165,6 +168,8 @@ export function StorefrontBuilder(props: BuilderProps) {
     patchPages([...ordered, page])
     setActivePageSlug(page.slug)
     setSettingsOpen(false)
+    setMoreOpen(true)
+    setMoreTool('layers')
     setSelection({ kind: 'page', pageSlug: page.slug })
     props.setMsg({
       kind: 'ok',
@@ -250,6 +255,9 @@ export function StorefrontBuilder(props: BuilderProps) {
   function addSection(type: SectionType) {
     const section = defaultSection(type)
     patchSections(activePage.slug, [...activePage.sections, section])
+    setMoreOpen(true)
+    setMoreTool('layers')
+    setSettingsOpen(false)
     setSelection({ kind: 'section', pageSlug: activePage.slug, sectionId: section.id })
   }
 
@@ -304,40 +312,51 @@ export function StorefrontBuilder(props: BuilderProps) {
     [ordered],
   )
 
+  const showLayers = moreOpen && moreTool === 'layers'
+  const showSide = moreOpen && (moreTool === 'layers' || moreTool === 'settings' || moreTool === 'domains')
+
+  function openMoreTool(tool: typeof moreTool) {
+    setMoreOpen(true)
+    setMoreTool(tool)
+    if (tool === 'settings') {
+      setSettingsOpen(true)
+      setSettingsTab('brand')
+    } else if (tool === 'domains') {
+      setSettingsOpen(true)
+      setSettingsTab('domain')
+    } else {
+      setSettingsOpen(false)
+    }
+  }
+
   return (
     <div className="nx-builder">
       <div className="nx-builder-bar">
         <div className="nx-builder-bar-left">
-          <button
-            type="button"
-            className={settingsOpen ? 'nx-builder-btn nx-builder-btn-active' : 'nx-builder-btn'}
-            aria-pressed={settingsOpen}
-            onClick={() => setSettingsOpen(true)}
-          >
-            Site settings
-          </button>
-          <span className="nx-builder-divider" />
-          <span className="nx-builder-meta">
-            {ordered.length} {ordered.length === 1 ? 'page' : 'pages'} · {sectionCount} sections ·{' '}
-            {site.offerings.length} offerings
-            {props.frontdeskOfferingCount !== site.offerings.length
-              ? ` (${props.frontdeskOfferingCount} in Front Desk)`
-              : ''}
-          </span>
-        </div>
-
-        <div className="nx-builder-bar-center" role="group" aria-label="Preview width">
-          {VIEWPORTS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={viewport === item.id ? 'nx-builder-btn nx-builder-btn-active' : 'nx-builder-btn'}
-              aria-pressed={viewport === item.id}
-              onClick={() => setViewport(item.id)}
+          <label className="nx-builder-page-pick">
+            <select
+              className="nx-select"
+              aria-label="Page to preview"
+              value={activePage.slug}
+              onChange={(e) => switchPage(e.target.value)}
             >
-              {item.label}
-            </button>
-          ))}
+              {ordered.map((page) => (
+                <option key={page.slug} value={page.slug}>
+                  {page.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <MoreToggle
+            open={moreOpen}
+            controls="storefront-more"
+            onToggle={() => {
+              setMoreOpen((open) => {
+                if (open) setSettingsOpen(false)
+                return !open
+              })
+            }}
+          />
         </div>
 
         <div className="nx-builder-bar-right">
@@ -361,6 +380,65 @@ export function StorefrontBuilder(props: BuilderProps) {
         </div>
       </div>
 
+      <div id="storefront-more" hidden={!moreOpen} className="nx-more-panel">
+        <div className="nx-more-carousel" role="tablist" aria-label="Storefront tools">
+          {(
+            [
+              ['layers', 'Layers'],
+              ['settings', 'Site settings'],
+              ['domains', 'Domains'],
+              ['sync', 'Sync offerings'],
+              ['preview', 'Preview width'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={moreTool === id}
+              className={`nx-chip${moreTool === id ? ' nx-chip-active' : ''}`}
+              onClick={() => openMoreTool(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {moreTool === 'preview' ? (
+          <div className="nx-builder-bar-center" role="group" aria-label="Preview width">
+            {VIEWPORTS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={viewport === item.id ? 'nx-builder-btn nx-builder-btn-active' : 'nx-builder-btn'}
+                aria-pressed={viewport === item.id}
+                onClick={() => setViewport(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {moreTool === 'sync' ? (
+          <div className="nx-more-sync">
+            <p className="nx-panel-muted" style={{ margin: 0 }}>
+              {ordered.length} {ordered.length === 1 ? 'page' : 'pages'} · {sectionCount} sections ·{' '}
+              {site.offerings.length} offerings
+              {props.frontdeskOfferingCount !== site.offerings.length
+                ? ` (${props.frontdeskOfferingCount} in Front Desk)`
+                : ''}
+            </p>
+            <button
+              type="button"
+              className="nx-btn nx-btn-ghost"
+              disabled={busy !== null}
+              onClick={() => void props.onSync()}
+            >
+              {busy === 'sync' ? 'Syncing…' : 'Sync offerings from Front Desk'}
+            </button>
+          </div>
+        ) : null}
+      </div>
+
       {props.msg ? (
         <p
           className={props.msg.kind === 'ok' ? 'nx-builder-msg' : 'nx-builder-msg nx-builder-msg-err'}
@@ -370,7 +448,8 @@ export function StorefrontBuilder(props: BuilderProps) {
         </p>
       ) : null}
 
-      <div className="nx-builder-panes">
+      <div className={`nx-builder-panes${showLayers ? '' : ' nx-builder-panes-preview'}${showSide && !showLayers ? ' nx-builder-panes-settings' : ''}`}>
+        {showLayers ? (
         <aside className="nx-builder-left" aria-label="Pages and layers">
           <LayerTree
             site={site}
@@ -379,6 +458,7 @@ export function StorefrontBuilder(props: BuilderProps) {
             selection={selection}
             onSelect={(next) => {
               setSettingsOpen(false)
+              setMoreTool('layers')
               setSelection(next)
               if ('pageSlug' in next && next.pageSlug !== activePage.slug) {
                 setActivePageSlug(next.pageSlug)
@@ -398,6 +478,7 @@ export function StorefrontBuilder(props: BuilderProps) {
             onToggleHidden={toggleHidden}
           />
         </aside>
+        ) : null}
 
         <section className="nx-builder-canvas" aria-label="Sandbox preview" ref={canvasRef}>
           <div
@@ -461,8 +542,9 @@ export function StorefrontBuilder(props: BuilderProps) {
           </p>
         </section>
 
+        {showSide ? (
         <aside className="nx-builder-right" aria-label="Inspector">
-          {settingsOpen ? (
+          {settingsOpen || moreTool === 'settings' || moreTool === 'domains' ? (
             <SiteSettings
               site={site}
               setSite={setSite}
@@ -477,6 +559,7 @@ export function StorefrontBuilder(props: BuilderProps) {
               onUpload={upload}
               onSelect={(next) => {
                 setSettingsOpen(false)
+                setMoreTool('layers')
                 setSelection(next)
               }}
               onSyncOfferings={props.onSync}
@@ -495,6 +578,7 @@ export function StorefrontBuilder(props: BuilderProps) {
             />
           )}
         </aside>
+        ) : null}
       </div>
     </div>
   )

@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
 import { FeatureGate } from '~/components/FeatureGate'
+import { MoreToggle } from '~/components/MoreToggle'
 import { KIND_LABELS, OfferingCreatePanel, TERM_LABELS } from '~/components/offerings/create-panel'
 import { PlansPanel } from '~/components/offerings/plans-panel'
 import type { OfferingQuickAction } from '~/components/QuickActions'
@@ -57,6 +58,8 @@ function OfferingsPage() {
   const [msg, setMsg] = useState<string | null>(null)
   const [plansOpen, setPlansOpen] = useState(false)
   const [planFocusKey, setPlanFocusKey] = useState(0)
+  const [detailMore, setDetailMore] = useState(false)
+  const [detailTool, setDetailTool] = useState<'share' | 'plans' | 'sections' | 'session'>('share')
   const detailRef = useRef<HTMLElement>(null)
   const topRef = useRef<HTMLDivElement>(null)
   const { do: quickAction, focus } = Route.useSearch()
@@ -68,6 +71,7 @@ function OfferingsPage() {
     setPanel(target === 'new' ? 'new' : target.id)
     setPanelKey((k) => k + 1)
     setPlansOpen(false)
+    setDetailMore(false)
     setMsg(null)
     window.requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
@@ -89,15 +93,13 @@ function OfferingsPage() {
     if (!focus) return
     setPanel(null)
     setActiveOffering(focus)
+    setDetailMore(false)
   }, [focus])
 
   useEffect(() => {
     if (!quickAction) return
     if (quickAction === 'create-offering') openPanel('new')
-    else if (panel) {
-      // The create wizard already shows plans beside it.
-      if (quickAction === 'create-plan') setPlanFocusKey((k) => k + 1)
-    } else openPlans(quickAction === 'create-plan')
+    else openPlans(quickAction === 'create-plan')
     void navigate({ to: '/offerings', search: {}, replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quickAction])
@@ -113,13 +115,15 @@ function OfferingsPage() {
   }, [planFocusKey])
 
   useEffect(() => {
-    if (!plansOpen) return
+    if (!plansOpen && !detailMore) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPlansOpen(false)
+      if (e.key !== 'Escape') return
+      if (plansOpen) setPlansOpen(false)
+      else setDetailMore(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [plansOpen])
+  }, [plansOpen, detailMore])
 
   async function runDetail(action: () => Promise<unknown>, fallback: string) {
     setBusy(true)
@@ -161,7 +165,7 @@ function OfferingsPage() {
       .filter((l) => l.offering_id === offeringId)
       .map((l) => planById.get(l.plan_id))
       .filter((p): p is NonNullable<typeof p> => Boolean(p))
-  const current = offerings.find((o) => o.id === activeOffering) || offerings[0] || null
+  const current = offerings.find((o) => o.id === activeOffering) || null
   const currentId = current?.id || null
   const currentSections = sections.filter((s) => s.offering_id === currentId)
   const currentSessions = sessions.filter((s) => s.offering_id === currentId)
@@ -178,17 +182,14 @@ function OfferingsPage() {
       <header className="nx-page-header nx-animate-in">
         <div>
           <h1 className="font-display">Offerings</h1>
-          <p>
-            Classes, programs, meetings, and sessions, shown the way your website shows them. Each
-            offering has a share link you can attach in Email.
-          </p>
+          <p>Your classes, programs, and sessions. Open one to manage it, or start a new offering.</p>
         </div>
         <div className="nx-page-actions">
           <button
             type="button"
             className="nx-btn nx-btn-ghost"
             aria-pressed={plansOpen}
-            onClick={() => (panel ? setPlanFocusKey((k) => k + 1) : setPlansOpen((v) => !v))}
+            onClick={() => setPlansOpen((v) => !v)}
           >
             Plans <span className="nx-off-count">{plans.length}</span>
           </button>
@@ -212,15 +213,16 @@ function OfferingsPage() {
               onSaved={async (offeringId, url) => {
                 setPanel(null)
                 setActiveOffering(offeringId)
+                setDetailMore(false)
                 setMsg(`Saved. Share link: ${url}`)
                 await state.reload()
               }}
             />
-            <div className="nx-off-create-plans">{plansPanel}</div>
           </div>
         )}
       </div>
 
+      {!panel && (
       <section className="nx-off-section nx-animate-in-delay" aria-label="Your offerings">
         <div className="nx-off-section-head">
           <h2 className="nx-panel-title" style={{ margin: 0 }}>
@@ -241,6 +243,7 @@ function OfferingsPage() {
               busy={busy}
               onManage={() => {
                 setActiveOffering(o.id)
+                setDetailMore(false)
                 window.requestAnimationFrame(() =>
                   detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
                 )
@@ -266,8 +269,9 @@ function OfferingsPage() {
           </li>
         </ul>
       </section>
+      )}
 
-      {plansOpen && !panel && (
+      {plansOpen && (
         <aside className="nx-off-drawer" aria-label="Plans drawer">
           <div className="nx-off-drawer-head">
             <strong>Plans</strong>
@@ -279,163 +283,48 @@ function OfferingsPage() {
         </aside>
       )}
 
-      {current && (
+      {!panel && current && (
         <section ref={detailRef} className="nx-panel nx-animate-in nx-off-detail" aria-label="Offering details">
-          <h2 className="nx-panel-title">{current.title}</h2>
-          <p className="nx-panel-muted">
-            {current.mode === 'online' ? (
-              <>Online{current.online_url ? ` · ${current.online_url}` : ''}</>
-            ) : (
-              <>Onsite{current.place ? ` · ${current.place}` : ''}</>
-            )}
-            {current.is_one_to_one ? ' · 1:1' : ''}
-          </p>
-          <p className="nx-panel-muted">
-            Share link:{' '}
-            <a href={linkMap.get(current.id)} style={{ color: 'var(--nx-accent-deep)' }}>
-              {linkMap.get(current.id)}
-            </a>
-          </p>
-          <div className="nx-form-grid" style={{ marginBottom: '1rem' }}>
-            <h3 style={{ margin: 0 }}>Plans</h3>
-            {currentPlans.length === 0 ? (
-              <p className="nx-panel-muted" style={{ margin: 0 }}>
-                No plans attached.
+          <div className="nx-off-detail-head">
+            <div>
+              <h2 className="nx-panel-title">{current.title}</h2>
+              <p className="nx-panel-muted">
+                {current.mode === 'online' ? (
+                  <>Online{current.online_url ? ` · ${current.online_url}` : ''}</>
+                ) : (
+                  <>Onsite{current.place ? ` · ${current.place}` : ''}</>
+                )}
+                {current.is_one_to_one ? ' · 1:1' : ''}
               </p>
-            ) : (
-              <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                {currentPlans.map((p) => (
-                  <span key={p.id} className="nx-badge nx-badge-active" style={{ gap: '0.3rem' }}>
-                    {p.name} · {formatPlanPrice(p.price)}
-                    <button
-                      type="button"
-                      aria-label={`Detach ${p.name}`}
-                      disabled={busy}
-                      style={{ border: 0, background: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}
-                      onClick={() =>
-                        void runDetail(async () => {
-                          const accessToken = (await getAccessToken()) || undefined
-                          await unlinkPlanFromOffering({
-                            data: { accessToken, offeringId: current.id, planId: p.id },
-                          })
-                        }, 'Could not detach the plan')
-                      }
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-            {unattachedPlans.length > 0 && (
-              <select
-                className="nx-select"
-                aria-label="Attach a plan"
-                value=""
-                disabled={busy}
-                style={{ maxWidth: 320 }}
-                onChange={(e) => {
-                  const planId = e.target.value
-                  if (!planId) return
-                  void runDetail(async () => {
-                    const accessToken = (await getAccessToken()) || undefined
-                    await linkPlanToOffering({ data: { accessToken, offeringId: current.id, planId } })
-                  }, 'Could not attach the plan')
+            </div>
+            <div className="nx-page-actions">
+              <button
+                type="button"
+                className="nx-btn nx-btn-primary"
+                onClick={() => {
+                  setDetailMore(true)
+                  setDetailTool('session')
                 }}
               >
-                <option value="">Attach a plan…</option>
-                {unattachedPlans.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} · {formatPlanPrice(p.price)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-          <div className="nx-split">
-            <form
-              className="nx-form-grid"
-              onSubmit={async (e) => {
-                e.preventDefault()
-                setBusy(true)
-                try {
-                  const accessToken = (await getAccessToken()) || undefined
-                  await upsertSection({
-                    data: {
-                      accessToken,
-                      offeringId: current.id,
-                      title: sectionTitle,
-                    },
-                  })
-                  setSectionTitle('')
-                  await state.reload()
-                } catch (err) {
-                  setMsg(err instanceof Error ? err.message : 'Section failed')
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            >
-              <h3 style={{ margin: 0 }}>Sections</h3>
-              {currentSections.map((s) => (
-                <div key={s.id} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                  <span>{s.title}</span>
-                  <button
-                    type="button"
-                    className="nx-btn nx-btn-ghost"
-                    onClick={async () => {
-                      const accessToken = (await getAccessToken()) || undefined
-                      await deleteSection({ data: { accessToken, id: s.id } })
-                      await state.reload()
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <input
-                className="nx-input"
-                placeholder="New section"
-                value={sectionTitle}
-                onChange={(e) => setSectionTitle(e.target.value)}
-              />
-              <button className="nx-btn nx-btn-ghost" type="submit" disabled={busy || !sectionTitle.trim()}>
-                Add section
+                {currentSessions.length === 0 ? 'Add a session' : 'Add another session'}
               </button>
-            </form>
+              <MoreToggle
+                open={detailMore}
+                controls="offering-more"
+                onToggle={() => setDetailMore((v) => !v)}
+              />
+            </div>
+          </div>
 
-            <form
-              className="nx-form-grid"
-              onSubmit={async (e) => {
-                e.preventDefault()
-                setBusy(true)
-                try {
-                  const accessToken = (await getAccessToken()) || undefined
-                  const result = await upsertSession({
-                    data: {
-                      accessToken,
-                      offeringId: current.id,
-                      sectionId: activeSection || undefined,
-                      title: sessionTitle,
-                      startsAt: new Date(sessionStart).toISOString(),
-                      endsAt: sessionEnd ? new Date(sessionEnd).toISOString() : undefined,
-                      location: sessionLocation || undefined,
-                      syncGoogle: true,
-                    },
-                  })
-                  setSessionTitle('')
-                  setMsg(`Session saved. Link: ${result.url}`)
-                  await state.reload()
-                } catch (err) {
-                  setMsg(err instanceof Error ? err.message : 'Session failed')
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            >
-              <h3 style={{ margin: 0 }}>Sessions / meetings</h3>
-              {currentSessions.map((s) => (
-                <div key={s.id} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="nx-off-session-list">
+            <h3 style={{ margin: 0 }}>Sessions</h3>
+            {currentSessions.length === 0 ? (
+              <p className="nx-panel-muted" style={{ margin: 0 }}>
+                No sessions yet. Add the first one so clients know when it runs.
+              </p>
+            ) : (
+              currentSessions.map((s) => (
+                <div key={s.id} className="nx-off-session-row">
                   <span>
                     {s.title} · {new Date(s.starts_at).toLocaleString()}
                   </span>
@@ -451,49 +340,237 @@ function OfferingsPage() {
                     Remove
                   </button>
                 </div>
+              ))
+            )}
+          </div>
+
+          <div id="offering-more" hidden={!detailMore} className="nx-more-panel">
+            <div className="nx-more-carousel" role="tablist" aria-label="Offering tools">
+              {(
+                [
+                  ['share', 'Share link'],
+                  ['plans', 'Plans'],
+                  ['sections', 'Sections'],
+                  ['session', 'Add session'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={detailTool === id}
+                  className={`nx-chip${detailTool === id ? ' nx-chip-active' : ''}`}
+                  onClick={() => setDetailTool(id)}
+                >
+                  {label}
+                </button>
               ))}
-              <input
-                className="nx-input"
-                placeholder="Session title"
-                value={sessionTitle}
-                onChange={(e) => setSessionTitle(e.target.value)}
-                required
-              />
-              <select
-                className="nx-select"
-                value={activeSection}
-                onChange={(e) => setActiveSection(e.target.value)}
+            </div>
+
+            {detailTool === 'share' && (
+              <div role="tabpanel" aria-label="Share link">
+                <p className="nx-panel-muted">
+                  Share link:{' '}
+                  <a href={linkMap.get(current.id)} style={{ color: 'var(--nx-accent-deep)' }}>
+                    {linkMap.get(current.id)}
+                  </a>
+                </p>
+              </div>
+            )}
+
+            {detailTool === 'plans' && (
+              <div className="nx-form-grid" role="tabpanel" aria-label="Plans">
+                <h3 style={{ margin: 0 }}>Plans</h3>
+                {currentPlans.length === 0 ? (
+                  <p className="nx-panel-muted" style={{ margin: 0 }}>
+                    No plans attached.
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    {currentPlans.map((p) => (
+                      <span key={p.id} className="nx-badge nx-badge-active" style={{ gap: '0.3rem' }}>
+                        {p.name} · {formatPlanPrice(p.price)}
+                        <button
+                          type="button"
+                          aria-label={`Detach ${p.name}`}
+                          disabled={busy}
+                          style={{ border: 0, background: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}
+                          onClick={() =>
+                            void runDetail(async () => {
+                              const accessToken = (await getAccessToken()) || undefined
+                              await unlinkPlanFromOffering({
+                                data: { accessToken, offeringId: current.id, planId: p.id },
+                              })
+                            }, 'Could not detach the plan')
+                          }
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {unattachedPlans.length > 0 && (
+                  <select
+                    className="nx-select"
+                    aria-label="Attach a plan"
+                    value=""
+                    disabled={busy}
+                    style={{ maxWidth: 320 }}
+                    onChange={(e) => {
+                      const planId = e.target.value
+                      if (!planId) return
+                      void runDetail(async () => {
+                        const accessToken = (await getAccessToken()) || undefined
+                        await linkPlanToOffering({ data: { accessToken, offeringId: current.id, planId } })
+                      }, 'Could not attach the plan')
+                    }}
+                  >
+                    <option value="">Attach a plan…</option>
+                    {unattachedPlans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} · {formatPlanPrice(p.price)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button type="button" className="nx-btn nx-btn-ghost" onClick={() => openPlans(false)}>
+                  Open all plans
+                </button>
+              </div>
+            )}
+
+            {detailTool === 'sections' && (
+              <form
+                className="nx-form-grid"
+                role="tabpanel"
+                aria-label="Sections"
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  setBusy(true)
+                  try {
+                    const accessToken = (await getAccessToken()) || undefined
+                    await upsertSection({
+                      data: {
+                        accessToken,
+                        offeringId: current.id,
+                        title: sectionTitle,
+                      },
+                    })
+                    setSectionTitle('')
+                    await state.reload()
+                  } catch (err) {
+                    setMsg(err instanceof Error ? err.message : 'Section failed')
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
               >
-                <option value="">No section</option>
+                <h3 style={{ margin: 0 }}>Sections</h3>
                 {currentSections.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
+                  <div key={s.id} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                    <span>{s.title}</span>
+                    <button
+                      type="button"
+                      className="nx-btn nx-btn-ghost"
+                      onClick={async () => {
+                        const accessToken = (await getAccessToken()) || undefined
+                        await deleteSection({ data: { accessToken, id: s.id } })
+                        await state.reload()
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 ))}
-              </select>
-              <input
-                className="nx-input"
-                type="datetime-local"
-                value={sessionStart}
-                onChange={(e) => setSessionStart(e.target.value)}
-                required
-              />
-              <input
-                className="nx-input"
-                type="datetime-local"
-                value={sessionEnd}
-                onChange={(e) => setSessionEnd(e.target.value)}
-              />
-              <input
-                className="nx-input"
-                placeholder="Location or room"
-                value={sessionLocation}
-                onChange={(e) => setSessionLocation(e.target.value)}
-              />
-              <button className="nx-btn nx-btn-primary" type="submit" disabled={busy || !sessionTitle.trim() || !sessionStart}>
-                Add session
-              </button>
-            </form>
+                <input
+                  className="nx-input"
+                  placeholder="New section"
+                  value={sectionTitle}
+                  onChange={(e) => setSectionTitle(e.target.value)}
+                />
+                <button className="nx-btn nx-btn-ghost" type="submit" disabled={busy || !sectionTitle.trim()}>
+                  Add section
+                </button>
+              </form>
+            )}
+
+            {detailTool === 'session' && (
+              <form
+                className="nx-form-grid"
+                role="tabpanel"
+                aria-label="Add session"
+                onSubmit={async (e) => {
+                  e.preventDefault()
+                  setBusy(true)
+                  try {
+                    const accessToken = (await getAccessToken()) || undefined
+                    const result = await upsertSession({
+                      data: {
+                        accessToken,
+                        offeringId: current.id,
+                        sectionId: activeSection || undefined,
+                        title: sessionTitle,
+                        startsAt: new Date(sessionStart).toISOString(),
+                        endsAt: sessionEnd ? new Date(sessionEnd).toISOString() : undefined,
+                        location: sessionLocation || undefined,
+                        syncGoogle: true,
+                      },
+                    })
+                    setSessionTitle('')
+                    setMsg(`Session saved. Link: ${result.url}`)
+                    await state.reload()
+                  } catch (err) {
+                    setMsg(err instanceof Error ? err.message : 'Session failed')
+                  } finally {
+                    setBusy(false)
+                  }
+                }}
+              >
+                <h3 style={{ margin: 0 }}>Add a session</h3>
+                <input
+                  className="nx-input"
+                  placeholder="Session title"
+                  value={sessionTitle}
+                  onChange={(e) => setSessionTitle(e.target.value)}
+                  required
+                />
+                <select
+                  className="nx-select"
+                  value={activeSection}
+                  onChange={(e) => setActiveSection(e.target.value)}
+                >
+                  <option value="">No section</option>
+                  {currentSections.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  className="nx-input"
+                  type="datetime-local"
+                  value={sessionStart}
+                  onChange={(e) => setSessionStart(e.target.value)}
+                  required
+                />
+                <input
+                  className="nx-input"
+                  type="datetime-local"
+                  value={sessionEnd}
+                  onChange={(e) => setSessionEnd(e.target.value)}
+                />
+                <input
+                  className="nx-input"
+                  placeholder="Location or room"
+                  value={sessionLocation}
+                  onChange={(e) => setSessionLocation(e.target.value)}
+                />
+                <button className="nx-btn nx-btn-primary" type="submit" disabled={busy || !sessionTitle.trim() || !sessionStart}>
+                  Add session
+                </button>
+              </form>
+            )}
           </div>
         </section>
       )}

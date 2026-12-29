@@ -565,7 +565,7 @@ code {
 
 .nx-off-create {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
   margin-bottom: 1.25rem;
@@ -874,6 +874,62 @@ code {
 
 .nx-off-detail {
   scroll-margin-top: 4.5rem;
+}
+
+.nx-off-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.nx-off-session-list {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.nx-off-session-row {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.nx-more-panel {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--nx-line);
+}
+
+.nx-more-panel[hidden],
+.nx-form-grid[hidden],
+#section-inspector-more[hidden] {
+  display: none;
+}
+
+.nx-more-carousel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.nx-more-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.nx-builder-page-pick {
+  min-width: 10rem;
+}
+
+.nx-builder-page-pick .nx-select {
+  min-width: 10rem;
 }
 
 .nx-off-drawer {
@@ -3849,9 +3905,23 @@ code {
   min-height: 0;
 }
 
+.nx-builder-panes-preview {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.nx-builder-panes-settings {
+  grid-template-columns: minmax(0, 1fr) 21rem;
+}
+
 @media (max-width: 1180px) {
   .nx-builder-panes {
     grid-template-columns: 15rem minmax(0, 1fr) 19rem;
+  }
+  .nx-builder-panes-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .nx-builder-panes-settings {
+    grid-template-columns: minmax(0, 1fr) 19rem;
   }
 }
 
@@ -3861,11 +3931,16 @@ code {
     margin-left: 0;
     transform: none;
   }
-  .nx-builder-panes {
+  .nx-builder-panes,
+  .nx-builder-panes-preview,
+  .nx-builder-panes-settings {
     grid-template-columns: 1fr;
   }
   .nx-builder-canvas {
     min-height: 60vh;
+  }
+  .nx-builder-panes-settings .nx-builder-right {
+    order: -1;
   }
 }
 

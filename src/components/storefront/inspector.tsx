@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { MoreToggle } from '~/components/MoreToggle'
 import {
   CheckField,
   Field,
@@ -168,6 +170,7 @@ function patchSection(
 /* ------------------------------------------------------------------ */
 
 function PageInspector({ page, ...props }: InspectorProps & { page: Page }) {
+  const [moreOpen, setMoreOpen] = useState(false)
   return (
     <div className="nx-form-grid" style={{ gap: '0.8rem' }}>
       <Field
@@ -201,27 +204,35 @@ function PageInspector({ page, ...props }: InspectorProps & { page: Page }) {
           onChange={(showInNav) => patchPage(props, page.slug, { showInNav })}
         />
       </TwoCol>
-      <Field
-        label="SEO title"
-        value={page.seo?.title || ''}
-        placeholder={page.title}
-        onChange={(title) =>
-          patchPage(props, page.slug, {
-            seo: { ...page.seo, title: title || undefined },
-          })
-        }
+      <MoreToggle
+        open={moreOpen}
+        controls="page-inspector-more"
+        label="More page fields"
+        onToggle={() => setMoreOpen((v) => !v)}
       />
-      <Field
-        label="SEO description"
-        multiline
-        rows={2}
-        value={page.seo?.description || ''}
-        onChange={(description) =>
-          patchPage(props, page.slug, {
-            seo: { ...page.seo, description: description || undefined },
-          })
-        }
-      />
+      <div id="page-inspector-more" hidden={!moreOpen} className="nx-form-grid" style={{ gap: '0.8rem' }}>
+        <Field
+          label="SEO title"
+          value={page.seo?.title || ''}
+          placeholder={page.title}
+          onChange={(title) =>
+            patchPage(props, page.slug, {
+              seo: { ...page.seo, title: title || undefined },
+            })
+          }
+        />
+        <Field
+          label="SEO description"
+          multiline
+          rows={2}
+          value={page.seo?.description || ''}
+          onChange={(description) =>
+            patchPage(props, page.slug, {
+              seo: { ...page.seo, description: description || undefined },
+            })
+          }
+        />
+      </div>
       <p className="nx-store-hint">
         {page.sections.length} {page.sections.length === 1 ? 'section' : 'sections'} on this page.
       </p>
@@ -369,6 +380,7 @@ function SectionInspector({
   ...props
 }: InspectorProps & { page: Page; section: Section }) {
   const set = (patch: Partial<Section>) => patchSection(props, page.slug, section.id, patch)
+  const [moreOpen, setMoreOpen] = useState(false)
 
   return (
     <div className="nx-form-grid" style={{ gap: '0.8rem' }}>
@@ -392,10 +404,18 @@ function SectionInspector({
         />
       </div>
 
-      <StyleBlock
-        section={section}
-        onChange={(typography) => set({ typography } as Partial<Section>)}
+      <MoreToggle
+        open={moreOpen}
+        controls="section-inspector-more"
+        label="More style fields"
+        onToggle={() => setMoreOpen((v) => !v)}
       />
+      <div id="section-inspector-more" hidden={!moreOpen}>
+        <StyleBlock
+          section={section}
+          onChange={(typography) => set({ typography } as Partial<Section>)}
+        />
+      </div>
     </div>
   )
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
 import { useDesk } from '~/components/DeskProvider'
 import { FeatureGate } from '~/components/FeatureGate'
+import { MoreToggle } from '~/components/MoreToggle'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { dueDateToIso, formatDueDate, isoToDueDate } from '~/lib/assignments'
 import { audienceLabels } from '~/lib/audience'
@@ -152,6 +153,7 @@ function TasksPage() {
   )
   const state = useOwnerQuery(fetchTasks, { requireAuth: true })
   const [tab, setTab] = useState<Tab>('assign')
+  const [moreOpen, setMoreOpen] = useState(false)
   // Front Desk reads and updates assignments; only Admin creates them.
   const { isDesk } = useDesk()
   const [busy, setBusy] = useState(false)
@@ -248,6 +250,7 @@ function TasksPage() {
     setFilterSignal('all')
     setFilterStatus(status)
     setTab('progress')
+    setMoreOpen(true)
   }
 
   const tiles: { key: string; label: string; value: string; hint: string; tone: string; status: StatusFilter }[] = [
@@ -270,15 +273,27 @@ function TasksPage() {
         <div>
           <span className="nx-asg-kicker">Front Desk · Assignments</span>
           <h1 className="font-display">
-            {isDesk ? 'What’s been assigned' : 'Give work, then watch it get done'}
+            {isDesk ? 'What’s been assigned' : 'Give work'}
           </h1>
           <p>
             {isDesk
               ? `See what each of your ${people.plural} was given and mark work done.`
-              : `Send tasks to your ${people.plural} for an offering or subject, set a due date, and see who finished.`}
+              : `Send a task to your ${people.plural}, then check the list below.`}
             {!isDesk && storage === 'notes' ? ' (Waiting on fd_* migration — saved on your doctor profile until SQL is applied.)' : ''}
           </p>
         </div>
+        <MoreToggle
+          open={moreOpen}
+          controls="assignments-more"
+          label="More"
+          hideLabel="Hide more"
+          onToggle={() => setMoreOpen((v) => !v)}
+        />
+      </header>
+
+      {msg && <div className="nx-callout" style={{ marginBottom: '1rem' }}>{msg}</div>}
+
+      <div id="assignments-more" hidden={!moreOpen} className="nx-more-panel nx-animate-in">
         <div className="nx-asg-switch" role="tablist" aria-label="Assignments view">
           <button type="button" role="tab" aria-selected={tab === 'assign'} onClick={() => setTab('assign')}>
             {isDesk ? 'Assigned' : 'Assign'}
@@ -287,26 +302,24 @@ function TasksPage() {
             Progress <span className="nx-asg-switch-count">{progress.totals.assigned}</span>
           </button>
         </div>
-      </header>
 
-      <div className="nx-asg-tiles nx-animate-in">
-        {tiles.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`nx-panel nx-stat nx-insight nx-insight-${t.tone} nx-tile nx-asg-tile`}
-            onClick={() => showProgress(t.status)}
-          >
-            <span>{t.label}</span>
-            <strong>{t.value}</strong>
-            <em>{t.hint}</em>
-          </button>
-        ))}
+        <div className="nx-asg-tiles">
+          {tiles.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              className={`nx-panel nx-stat nx-insight nx-insight-${t.tone} nx-tile nx-asg-tile`}
+              onClick={() => showProgress(t.status)}
+            >
+              <span>{t.label}</span>
+              <strong>{t.value}</strong>
+              <em>{t.hint}</em>
+            </button>
+          ))}
+        </div>
       </div>
 
-      {msg && <div className="nx-callout" style={{ marginBottom: '1rem' }}>{msg}</div>}
-
-      {tab === 'assign' ? (
+      {tab === 'assign' || !moreOpen ? (
         <div className={isDesk ? undefined : 'nx-asg-layout'}>
           {isDesk ? null : (
             <AssignComposer
@@ -331,6 +344,7 @@ function TasksPage() {
             topics={topics}
             offerings={offerings}
             highlightTaskId={lastTaskId}
+            showFilters={moreOpen}
           />
         </div>
       ) : (
@@ -740,8 +754,8 @@ function AssignComposer(props: {
         <span className="nx-asg-kicker">Assigned</span>
         <h3 className="nx-asg-success-title">“{done.title}” is in their app inbox</h3>
         <p className="nx-asg-muted" style={{ margin: 0 }}>
-          Sent to {done.recipients.length} {done.recipients.length === 1 ? people.singular : people.plural}. Track it on the
-          Progress tab.
+          Sent to {done.recipients.length} {done.recipients.length === 1 ? people.singular : people.plural}. Open More to
+          track progress.
         </p>
         <div className="nx-asg-success-facts">
           <div>
@@ -1194,6 +1208,7 @@ function AssignedBoard(props: {
   topics: OwnerTopic[]
   offerings: OfferingRef[]
   highlightTaskId: string | null
+  showFilters: boolean
 }) {
   const { tasks, assignments, clients, topics, offerings } = props
   const [filter, setFilter] = useState<BoardFilter>('open')
@@ -1209,9 +1224,11 @@ function AssignedBoard(props: {
   for (const task of tasks) {
     const assigned = assignments.filter((a) => a.task_id === task.id)
     const allDone = assigned.length > 0 && assigned.every((a) => a.status === 'completed' || a.status === 'skipped')
-    if (filter === 'open' && allDone && task.id !== props.highlightTaskId) continue
-    if (filter === 'done' && !allDone) continue
-    if (q && !task.title.toLowerCase().includes(q)) continue
+    const boardFilter = props.showFilters ? filter : 'open'
+    const boardQuery = props.showFilters ? q : ''
+    if (boardFilter === 'open' && allDone && task.id !== props.highlightTaskId) continue
+    if (boardFilter === 'done' && !allDone) continue
+    if (boardQuery && !task.title.toLowerCase().includes(boardQuery)) continue
     const topic = task.topic_id ? topicById.get(task.topic_id) : undefined
     const offering = topic?.offering_id ? offeringById.get(topic.offering_id) : undefined
     const key = offering ? `o:${offering.id}` : topic ? `t:${topic.id}` : 'none'
@@ -1237,18 +1254,22 @@ function AssignedBoard(props: {
         <h2 className="nx-panel-title" style={{ margin: 0 }}>
           Assigned work
         </h2>
-        <div className="nx-asg-seg nx-asg-seg-sm" role="group" aria-label="Show">
-          {(['open', 'done', 'all'] as const).map((f) => (
-            <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-              {f === 'open' ? 'Open' : f === 'done' ? 'Done' : 'All'}
-            </button>
-          ))}
-        </div>
+        {props.showFilters ? (
+          <div className="nx-asg-seg nx-asg-seg-sm" role="group" aria-label="Show">
+            {(['open', 'done', 'all'] as const).map((f) => (
+              <button key={f} type="button" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+                {f === 'open' ? 'Open' : f === 'done' ? 'Done' : 'All'}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
-      <label className="nx-asg-search" style={{ marginBottom: '0.9rem' }}>
-        <Icon name="search" />
-        <input type="search" placeholder="Search tasks" aria-label="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
+      {props.showFilters ? (
+        <label className="nx-asg-search" style={{ marginBottom: '0.9rem' }}>
+          <Icon name="search" />
+          <input type="search" placeholder="Search tasks" aria-label="Search tasks" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      ) : null}
 
       {tasks.length === 0 ? (
         <p className="nx-asg-empty">Nothing assigned yet. Your assignments appear here, grouped by offering.</p>
