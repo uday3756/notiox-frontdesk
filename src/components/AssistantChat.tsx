@@ -81,7 +81,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
       <div className="nx-ai-head">
         <div className="nx-ai-brand">
           <span className="nx-ai-mark">
-            <DolphinMark size={26} />
+            <DolphinMark size={34} />
           </span>
           <div>
             <h2 className="nx-panel-title" style={{ margin: 0 }}>
