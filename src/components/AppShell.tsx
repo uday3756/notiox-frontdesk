@@ -1,5 +1,6 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
+import { useAssistantSession } from '~/components/AssistantSession'
 import { useDesk } from '~/components/DeskProvider'
 import { FloatingAssistant } from '~/components/FloatingAssistant'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
@@ -70,12 +71,18 @@ export function AppShell({
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const features = useFrontdeskFeatures()
   const desk = useDesk()
+  const assistant = useAssistantSession()
   const people =
     peopleLabel || (features.status === 'ready' ? features.session.peopleLabel : 'Clients')
   const tabs = desk.isDesk ? DESK_TABS : BASE_TABS
 
   return (
-    <div className="nx-shell">
+    <div className={assistant.taskLabel ? 'nx-shell nx-shell-task' : 'nx-shell'}>
+      {assistant.taskLabel ? (
+        <div className="nx-task-glass" role="status">
+          <span>{assistant.taskLabel}</span>
+        </div>
+      ) : null}
       <header className="nx-topbar">
         <div className="nx-topbar-lead">
           <div>

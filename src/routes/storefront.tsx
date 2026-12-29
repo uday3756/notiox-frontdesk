@@ -45,6 +45,14 @@ function StorefrontRoute() {
   const dirtyRef = useRef(false)
 
   useEffect(() => {
+    const reload = () => {
+      void state.reload()
+    }
+    window.addEventListener('nx-storefront-reload', reload)
+    return () => window.removeEventListener('nx-storefront-reload', reload)
+  }, [state.reload])
+
+  useEffect(() => {
     if (!loaded) return
     setThemes(loaded.themes)
     setPublishedAt(loaded.published?.publishedAt ?? null)

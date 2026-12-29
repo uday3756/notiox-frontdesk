@@ -1,19 +1,19 @@
-import { useState } from 'react'
 import { AssistantChat } from '~/components/AssistantChat'
+import { useAssistantSession } from '~/components/AssistantSession'
 import { DolphinMark } from '~/components/DolphinMark'
 import { useDesk } from '~/components/DeskProvider'
 
 export function FloatingAssistant() {
   const desk = useDesk()
-  const [open, setOpen] = useState(false)
+  const session = useAssistantSession()
   if (desk.role !== 'owner' && desk.role !== 'staff') return null
 
   return (
     <div className="nx-ai-float">
-      {open ? (
+      {session.panelOpen ? (
         <section className="nx-ai-panel" aria-label="AI assistant">
           <div className="nx-ai-panel-bar">
-            <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setOpen(false)}>
+            <button type="button" className="nx-btn nx-btn-ghost" onClick={() => session.setPanelOpen(false)}>
               Close
             </button>
           </div>
@@ -23,9 +23,9 @@ export function FloatingAssistant() {
       <button
         type="button"
         className="nx-ai-launch"
-        aria-expanded={open}
-        aria-label={open ? 'Hide assistant' : 'Assistant'}
-        onClick={() => setOpen((value) => !value)}
+        aria-expanded={session.panelOpen}
+        aria-label={session.panelOpen ? 'Hide assistant' : 'Assistant'}
+        onClick={() => session.setPanelOpen(!session.panelOpen)}
       >
         <DolphinMark size={50} />
       </button>
