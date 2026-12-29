@@ -15,6 +15,7 @@ import { assistantTaskFor } from '~/lib/assistant-task'
 import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
 import { getAccessToken } from '~/lib/session'
 import type { SiteConfig } from '~/lib/site-config'
+import { packChatForTransport, previewChatContextWindow } from '~/lib/assistant-context-window'
 import { askAssistant } from '~/server/insights'
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string; model?: string }
@@ -26,8 +27,16 @@ export type SavedChat = {
   turns: ChatTurn[]
 }
 
+export type AssistantContextStats = {
+  inWindow: number
+  summarized: number
+  total: number
+  summaryIncluded: boolean
+}
+
 type AssistantSessionValue = {
   turns: ChatTurn[]
+  contextStats: AssistantContextStats | null
   draft: string
   busy: boolean
   error: string | null
@@ -88,7 +97,22 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
   const [historyOpen, setHistoryOpen] = useState(false)
   const [chats, setChats] = useState<SavedChat[]>([])
   const [activeId, setActiveId] = useState('')
+  const [contextStats, setContextStats] = useState<AssistantContextStats | null>(null)
   const loadedKey = useRef('')
+
+  useEffect(() => {
+    if (!turns.length) {
+      setContextStats(null)
+      return
+    }
+    const window = previewChatContextWindow(turns)
+    setContextStats({
+      inWindow: window.recentTurnCount,
+      summarized: window.summarizedTurnCount,
+      total: window.totalTurnCount,
+      summaryIncluded: window.summaryIncluded,
+    })
+  }, [turns])
 
   useEffect(() => {
     if (!key || loadedKey.current === key) return
@@ -150,13 +174,16 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       try {
         const accessToken = (await getAccessToken()) || undefined
         const live = owner ? liveSiteDraft() : null
+        const packed = packChatForTransport(history)
         const res = await askAssistant({
           data: {
             accessToken,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             allowSiteEdits: owner,
             ...(live ? { site: live } : {}),
-            messages: history.map(({ role: turnRole, content }) => ({ role: turnRole, content: content.slice(0, 4000) })).slice(-20),
+            messages: packed.messages,
+            ...(packed.priorContext ? { priorContext: packed.priorContext } : {}),
+            chatTurnCount: packed.totalTurnCount,
           },
         })
         if (res.site && live) applyLiveSiteDraft(res.site as SiteConfig)
@@ -166,6 +193,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
           void navigate({ to: '/offerings', search: { focus: res.createdOffering.id } })
         }
         const note = res.siteNote ? `\n\n${res.siteNote}` : ''
+        if (res.context) setContextStats(res.context)
         remember([...history, { role: 'assistant', content: `${res.reply}${note}`, model: res.model }])
       } catch (e) {
         setError(e instanceof Error ? e.message : 'The assistant could not answer')
@@ -221,6 +249,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
   const value = useMemo(
     () => ({
       turns,
+      contextStats,
       draft,
       busy,
       error,
@@ -236,7 +265,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       startNewChat,
       openChat,
     }),
-    [turns, draft, busy, error, taskLabel, panelOpen, historyOpen, chats, ask, retry, startNewChat, openChat],
+    [turns, contextStats, draft, busy, error, taskLabel, panelOpen, historyOpen, chats, ask, retry, startNewChat, openChat],
   )
 
   return <AssistantSessionContext.Provider value={value}>{children}</AssistantSessionContext.Provider>
