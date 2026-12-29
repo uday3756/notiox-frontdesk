@@ -15,7 +15,7 @@ import { assistantTaskFor } from '~/lib/assistant-task'
 import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
 import { getAccessToken } from '~/lib/session'
 import type { SiteConfig } from '~/lib/site-config'
-import { previewChatContextWindow } from '~/lib/assistant-context-window'
+import { packChatForTransport, previewChatContextWindow } from '~/lib/assistant-context-window'
 import { askAssistant } from '~/server/insights'
 
 export type ChatTurn = { role: 'user' | 'assistant'; content: string; model?: string }
@@ -174,16 +174,16 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       try {
         const accessToken = (await getAccessToken()) || undefined
         const live = owner ? liveSiteDraft() : null
+        const packed = packChatForTransport(history)
         const res = await askAssistant({
           data: {
             accessToken,
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             allowSiteEdits: owner,
             ...(live ? { site: live } : {}),
-            messages: history.map(({ role: turnRole, content }) => ({
-              role: turnRole,
-              content: content.slice(0, 4000),
-            })),
+            messages: packed.messages,
+            ...(packed.priorContext ? { priorContext: packed.priorContext } : {}),
+            chatTurnCount: packed.totalTurnCount,
           },
         })
         if (res.site && live) applyLiveSiteDraft(res.site as SiteConfig)

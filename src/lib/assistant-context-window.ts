@@ -6,14 +6,8 @@ export const ASSISTANT_REQUEST_CHAR_BUDGET = 24_000
 /** Rough server overhead for client-side context previews (practice + site + prompts). */
 export const ESTIMATED_ASSISTANT_SYSTEM_CHARS = 16_000
 
-export function chatTurnBudget(totalBudget: number, systemCharCount: number) {
-  return Math.max(1_200, totalBudget - systemCharCount)
-}
-
-/** Client-side estimate of which turns will be sent for the open chat. */
-export function previewChatContextWindow(turns: WindowChatTurn[]) {
-  return buildChatContextWindow(turns, chatTurnBudget(ASSISTANT_REQUEST_CHAR_BUDGET, ESTIMATED_ASSISTANT_SYSTEM_CHARS))
-}
+/** Max user/assistant turns in one askAssistant request (client trims above this). */
+export const ASSISTANT_CHAT_WIRE_MAX = 40
 
 const MAX_SUMMARY_CHARS = 1_800
 const MIN_USER_CHARS = 80
@@ -85,31 +79,75 @@ export function summarizeOlderChatTurns(turns: WindowChatTurn[]): string {
   return clip(lines.join('\n'), MAX_SUMMARY_CHARS)
 }
 
+export function combineEarlierSummaries(...parts: Array<string | null | undefined>) {
+  return parts.map((p) => p?.trim()).filter(Boolean).join('\n\n')
+}
+
+/** System message for earlier chat context (not a user utterance). */
+export function earlierChatSystemMessage(summary: string) {
+  return `Earlier in this assistant chat:\n${summary.trim()}`
+}
+
+export type PackedChatForTransport = {
+  messages: WindowChatTurn[]
+  priorContext: string | null
+  totalTurnCount: number
+}
+
+/**
+ * Bounds the wire payload for askAssistant. Older turns become `priorContext` so validation
+ * stays under ASSISTANT_CHAT_WIRE_MAX while the server still sees named pages/offerings.
+ */
+export function packChatForTransport(
+  allTurns: WindowChatTurn[],
+  maxMessages = ASSISTANT_CHAT_WIRE_MAX,
+): PackedChatForTransport {
+  const clipped = allTurns.map((t) => ({
+    role: t.role,
+    content: t.content.slice(0, 4000),
+  }))
+  const totalTurnCount = clipped.length
+  if (totalTurnCount <= maxMessages) {
+    return { messages: clipped, priorContext: null, totalTurnCount }
+  }
+  const messages = clipped.slice(-maxMessages)
+  const dropped = clipped.slice(0, totalTurnCount - maxMessages)
+  const priorContext = summarizeOlderChatTurns(dropped)
+  return { messages, priorContext: priorContext || null, totalTurnCount }
+}
+
 export type ChatContextWindow = {
   messages: WindowChatTurn[]
+  leadingSummary: string | null
   recentTurnCount: number
   summarizedTurnCount: number
   totalTurnCount: number
   summaryIncluded: boolean
 }
 
-function withOptionalSummary(startIndex: number, turns: WindowChatTurn[], summary: string | null) {
-  const tail = turns.slice(startIndex)
-  if (!summary) return tail
-  return [{ role: 'user' as const, content: summary }, ...tail]
-}
-
 function shrinkUserTurn(turns: WindowChatTurn[], lastUserIndex: number, len: number): WindowChatTurn[] {
   return turns.map((t, i) => (i === lastUserIndex ? { ...t, content: clip(t.content, len) } : t))
 }
 
+function windowCharSize(tail: WindowChatTurn[], leadingSummary: string | null) {
+  return messageChars(tail) + (leadingSummary?.length ?? 0)
+}
+
 /**
  * Builds a bounded context window for one assistant chat. Always keeps the latest user message.
+ * Summaries are returned separately — inject as a system message, not as a user turn.
  */
 export function buildChatContextWindow(allTurns: WindowChatTurn[], budgetChars: number): ChatContextWindow {
   const totalTurnCount = allTurns.length
   if (!totalTurnCount) {
-    return { messages: [], recentTurnCount: 0, summarizedTurnCount: 0, totalTurnCount: 0, summaryIncluded: false }
+    return {
+      messages: [],
+      leadingSummary: null,
+      recentTurnCount: 0,
+      summarizedTurnCount: 0,
+      totalTurnCount: 0,
+      summaryIncluded: false,
+    }
   }
 
   let lastUserIndex = -1
@@ -123,6 +161,7 @@ export function buildChatContextWindow(allTurns: WindowChatTurn[], budgetChars: 
     const messages = allTurns.slice(-2)
     return {
       messages,
+      leadingSummary: null,
       recentTurnCount: messages.length,
       summarizedTurnCount: totalTurnCount - messages.length,
       totalTurnCount,
@@ -132,21 +171,21 @@ export function buildChatContextWindow(allTurns: WindowChatTurn[], budgetChars: 
 
   let working = allTurns
   let startIndex = 0
-  let summaryText: string | null = null
+  let leadingSummary: string | null = null
   let summaryIncluded = false
 
   const fits = (turns: WindowChatTurn[], start: number, summary: string | null) =>
-    messageChars(withOptionalSummary(start, turns, summary)) <= budgetChars
+    windowCharSize(turns.slice(start), summary) <= budgetChars
 
-  while (!fits(working, startIndex, summaryText)) {
+  while (!fits(working, startIndex, leadingSummary)) {
     if (startIndex < lastUserIndex) {
       startIndex += 1
-      summaryText = summarizeOlderChatTurns(working.slice(0, startIndex))
-      summaryIncluded = Boolean(summaryText)
+      leadingSummary = summarizeOlderChatTurns(working.slice(0, startIndex))
+      summaryIncluded = Boolean(leadingSummary)
       continue
     }
-    if (summaryText && summaryText.length > 240) {
-      summaryText = clip(summaryText, summaryText.length - 400)
+    if (leadingSummary && leadingSummary.length > 240) {
+      leadingSummary = clip(leadingSummary, leadingSummary.length - 400)
       continue
     }
     const userLen = working[lastUserIndex].content.length
@@ -157,12 +196,51 @@ export function buildChatContextWindow(allTurns: WindowChatTurn[], budgetChars: 
     break
   }
 
-  const messages = withOptionalSummary(startIndex, working, summaryText)
+  const messages = working.slice(startIndex)
   return {
     messages,
+    leadingSummary,
     recentTurnCount: totalTurnCount - startIndex,
     summarizedTurnCount: startIndex,
     totalTurnCount,
     summaryIncluded,
   }
+}
+
+export function chatTurnBudget(totalBudget: number, systemCharCount: number) {
+  return Math.max(1_200, totalBudget - systemCharCount)
+}
+
+/** Client-side estimate of which turns will be sent for the open chat. */
+export function previewChatContextWindow(turns: WindowChatTurn[]) {
+  const packed = packChatForTransport(turns)
+  const priorLen = packed.priorContext?.length ?? 0
+  const budget = chatTurnBudget(ASSISTANT_REQUEST_CHAR_BUDGET, ESTIMATED_ASSISTANT_SYSTEM_CHARS + priorLen)
+  const window = buildChatContextWindow(packed.messages, budget)
+  const wireDropped = packed.totalTurnCount - packed.messages.length
+  return {
+    messages: window.messages,
+    leadingSummary: combineEarlierSummaries(packed.priorContext, window.leadingSummary) || null,
+    recentTurnCount: Math.max(0, packed.totalTurnCount - wireDropped - window.summarizedTurnCount),
+    summarizedTurnCount: wireDropped + window.summarizedTurnCount,
+    totalTurnCount: packed.totalTurnCount,
+    summaryIncluded: Boolean(packed.priorContext || window.leadingSummary),
+  }
+}
+
+/** Builds the chat slice that askAssistant validates and the model receives (for tests). */
+export function buildAssistantChatWire(
+  allTurns: WindowChatTurn[],
+  systemCharCount: number,
+): { wire: PackedChatForTransport; modelMessages: Array<WindowChatTurn | { role: 'system'; content: string }> } {
+  const wire = packChatForTransport(allTurns)
+  const priorLen = wire.priorContext?.length ?? 0
+  const budget = chatTurnBudget(ASSISTANT_REQUEST_CHAR_BUDGET, systemCharCount + priorLen)
+  const window = buildChatContextWindow(wire.messages, budget)
+  const earlier = combineEarlierSummaries(wire.priorContext, window.leadingSummary)
+  const modelMessages: Array<WindowChatTurn | { role: 'system'; content: string }> = [
+    ...(earlier ? [{ role: 'system' as const, content: earlierChatSystemMessage(earlier) }] : []),
+    ...window.messages,
+  ]
+  return { wire, modelMessages }
 }

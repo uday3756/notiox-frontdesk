@@ -3,8 +3,11 @@ import { z } from 'zod'
 import { DATASET_CHAR_LIMIT, practiceDataset } from '~/lib/assistant-context'
 import {
   ASSISTANT_REQUEST_CHAR_BUDGET,
+  ASSISTANT_CHAT_WIRE_MAX,
   buildChatContextWindow,
   chatTurnBudget,
+  combineEarlierSummaries,
+  earlierChatSystemMessage,
   messageChars,
 } from '~/lib/assistant-context-window'
 import { normalizeAudience } from '~/lib/audience'
@@ -105,10 +108,12 @@ const chatInput = tokenInput.extend({
   timeZone: z.string().max(64).optional(),
   allowSiteEdits: z.boolean().optional(),
   site: z.unknown().optional(),
+  priorContext: z.string().max(2000).optional(),
+  chatTurnCount: z.number().int().min(1).max(200).optional(),
   messages: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
     .min(1)
-    .max(40),
+    .max(ASSISTANT_CHAT_WIRE_MAX),
 })
 
 function plainReply(content: string) {
@@ -284,19 +289,33 @@ export const askAssistant = createServerFn({ method: 'POST' })
       systemChars = messageChars(systemMessages)
     }
 
+    const wirePrior = data.priorContext?.trim() || ''
     const contextWindow = buildChatContextWindow(
       data.messages,
-      chatTurnBudget(ASSISTANT_REQUEST_CHAR_BUDGET, systemChars),
+      chatTurnBudget(ASSISTANT_REQUEST_CHAR_BUDGET, systemChars + wirePrior.length),
     )
+    const wireDropped = data.chatTurnCount
+      ? Math.max(0, data.chatTurnCount - data.messages.length)
+      : 0
+    const earlierSummary = combineEarlierSummaries(wirePrior, contextWindow.leadingSummary)
     const contextMeta = {
-      inWindow: contextWindow.recentTurnCount,
-      summarized: contextWindow.summarizedTurnCount,
-      total: contextWindow.totalTurnCount,
-      summaryIncluded: contextWindow.summaryIncluded,
+      inWindow: Math.max(
+        0,
+        (data.chatTurnCount ?? contextWindow.totalTurnCount) - wireDropped - contextWindow.summarizedTurnCount,
+      ),
+      summarized: wireDropped + contextWindow.summarizedTurnCount,
+      total: data.chatTurnCount ?? contextWindow.totalTurnCount,
+      summaryIncluded: Boolean(earlierSummary),
     }
     const withContext = <T extends Record<string, unknown>>(body: T) => ({ ...body, context: contextMeta })
 
-    const messages = [...systemMessages, ...contextWindow.messages]
+    const messages = [
+      ...systemMessages,
+      ...(earlierSummary
+        ? [{ role: 'system' as const, content: earlierChatSystemMessage(earlierSummary) }]
+        : []),
+      ...contextWindow.messages,
+    ]
 
     const lastAsk = data.messages[data.messages.length - 1]?.content || ''
     const asksToPublish = /\bpublish\b/i.test(lastAsk)

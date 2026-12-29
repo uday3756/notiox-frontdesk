@@ -4,8 +4,11 @@
  */
 import assert from 'node:assert/strict'
 import {
+  ASSISTANT_CHAT_WIRE_MAX,
+  buildAssistantChatWire,
   buildChatContextWindow,
   messageChars,
+  packChatForTransport,
   summarizeOlderChatTurns,
 } from '../src/lib/assistant-context-window.ts'
 import {
@@ -79,7 +82,46 @@ check('older turns summarized', () => {
 check('message char budget helper', () => {
   const turns = [{ role: 'user', content: 'hi' }]
   const win = buildChatContextWindow(turns, 10_000)
-  assert.ok(messageChars(win.messages) <= 10_000)
+  assert.ok(messageChars(win.messages) + (win.leadingSummary?.length ?? 0) <= 10_000)
+})
+
+check('summary is not injected as a user turn', () => {
+  const turns = [
+    { role: 'user', content: 'Add a Services page' },
+    { role: 'assistant', content: 'Added the page “Services”.' },
+    { role: 'user', content: 'Now make the hero blue' },
+  ]
+  const win = buildChatContextWindow(turns, 120)
+  assert.ok(!win.messages.some((m) => m.role === 'user' && m.content.includes('Earlier messages in this chat')))
+  if (win.leadingSummary) assert.match(win.leadingSummary, /Earlier messages/)
+})
+
+check('41-turn chat packs for transport and keeps Workshops context', () => {
+  const turns = []
+  for (let i = 0; i < 20; i++) {
+    turns.push({
+      role: 'user',
+      content: i === 0 ? 'Create a page “Workshops” on my site' : `user ask ${i}`,
+    })
+    turns.push({ role: 'assistant', content: i === 0 ? 'Added the page “Workshops”.' : `reply ${i}` })
+  }
+  turns.push({ role: 'user', content: 'Update the Workshops hero text' })
+  assert.equal(turns.length, 41)
+
+  const packed = packChatForTransport(turns)
+  assert.ok(packed.messages.length <= ASSISTANT_CHAT_WIRE_MAX)
+  assert.equal(packed.messages.at(-1)?.role, 'user')
+  assert.match(packed.messages.at(-1)?.content || '', /Workshops hero/)
+  assert.ok(packed.priorContext)
+  assert.match(packed.priorContext, /Workshops/)
+
+  const { modelMessages } = buildAssistantChatWire(turns, 14_000)
+  const last = modelMessages.at(-1)
+  assert.equal(last?.role, 'user')
+  assert.match(last?.content || '', /Workshops hero/)
+  const earlier = modelMessages.find((m) => m.role === 'system')
+  assert.ok(earlier)
+  assert.match(earlier.content, /Workshops/)
 })
 
 console.log('All assistant AI checks passed.')
