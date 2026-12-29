@@ -42,22 +42,22 @@ export const PAYMENT_CHOICES: { id: PaymentChoice; label: string; hint: string }
   {
     id: 'card',
     label: 'Card',
-    hint: 'No card provider is connected, so nothing is charged. The booking is saved as card pending.',
+    hint: 'Card charging is not connected. Save the booking and collect the card payment later.',
   },
   {
     id: 'qr',
     label: 'QR for Apple Pay or wallet',
-    hint: 'No payment provider is connected, so there is no QR to scan yet. The booking is saved as QR pending.',
+    hint: 'A scannable QR is not available yet. Save the booking and take the wallet payment later.',
   },
   {
     id: 'later',
     label: 'Pay later',
-    hint: 'No payment is collected now. The booking is marked as payment pending.',
+    hint: 'Book the session now. Payment can be taken on a later visit.',
   },
   {
     id: 'waived',
     label: 'Waive payment',
-    hint: 'No payment is collected. The amount due is recorded as waived.',
+    hint: 'Book the session with no charge. The amount is marked as waived.',
   },
 ]
 

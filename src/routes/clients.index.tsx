@@ -101,7 +101,7 @@ function ClientsListPage() {
         <div className="nx-page-actions">
           {isDesk ? (
             <Link to="/book" className="nx-btn nx-btn-primary">
-              New booking
+              Book a session
             </Link>
           ) : (
             <Link to="/codes" className="nx-btn nx-btn-primary">

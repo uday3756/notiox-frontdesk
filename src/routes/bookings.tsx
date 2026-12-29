@@ -77,7 +77,7 @@ function BookingsPage() {
         </div>
         <div className="nx-page-actions">
           <Link to="/book" className="nx-btn nx-btn-primary">
-            New booking
+            Book a session
           </Link>
         </div>
       </header>

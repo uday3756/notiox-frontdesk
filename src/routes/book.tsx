@@ -26,7 +26,7 @@ export const Route = createFileRoute('/book')({
   ),
 })
 
-const STEPS = ['Choose offering', 'Who', 'Details', 'Review & pay'] as const
+const STEPS = ['Offering', 'Client', 'Time', 'Payment'] as const
 
 type Desk = Awaited<ReturnType<typeof getBookingDesk>>
 type Offering = Desk['offerings'][number]
@@ -132,20 +132,20 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
   const priced = Boolean(offering && (!offering.plans.length || plan))
 
   function missing(index: number): string | null {
-    if (index === 0) return offering ? null : 'Choose an offering.'
-    if (index === 1) return client ? null : `Choose a ${people.singular}.`
+    if (index === 0) return offering ? null : 'Pick an offering.'
+    if (index === 1) return client ? null : `Pick a ${people.singular}.`
     if (index === 2) {
-      if (offering?.plans.length && !plan) return 'Choose a plan.'
-      if (offering?.sessions.length && !session) return 'Choose a session.'
+      if (offering?.plans.length && !plan) return 'Pick a plan.'
+      if (offering?.sessions.length && !session) return 'Pick a time.'
       if (!offering?.plans.length) {
         if (Number(draft.amount) < 0) return 'Enter a valid amount.'
         if (!/^[A-Z]{3}$/.test(price.currency)) return 'Currency is a 3-letter code such as INR.'
       }
       return null
     }
-    if (!draft.payment) return 'Choose how this is paid.'
+    if (!draft.payment) return 'Pick a payment option.'
     if (price.amount <= 0 && needsAmount(draft.payment)) {
-      return 'There is nothing to charge. Choose Pay later or Waive payment.'
+      return 'This booking has no amount. Use Pay later or Waive payment.'
     }
     return null
   }
@@ -232,7 +232,7 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
               setStep(0)
             }}
           >
-            New booking
+            Book another session
           </button>
           <Link to="/bookings" className="nx-btn nx-btn-ghost">
             View bookings
@@ -244,17 +244,17 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
 
   const total = formatPlanPrice(price)
   const confirmLabel = {
-    '': 'Confirm booking',
-    card: 'Confirm · card pending',
-    qr: 'Confirm · QR pending',
-    later: 'Confirm · pay later',
-    waived: `Confirm · waive ${total}`,
+    '': 'Save booking',
+    card: 'Save booking, card pending',
+    qr: 'Save booking, QR pending',
+    later: 'Save booking, pay later',
+    waived: `Save booking, waive ${total}`,
   }[draft.payment]
 
   return (
     <>
       <header className="nx-book-head nx-animate-in">
-        <h1 className="font-display">New booking</h1>
+        <h1 className="font-display">Book a session</h1>
         <ol className="nx-wizard-steps" aria-label="Booking steps">
           {STEPS.map((label, index) => {
             const kind = index === step ? 'current' : index < step ? 'done' : 'todo'
@@ -310,8 +310,8 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
           {step === 2 && offering && client && (
             <div className="nx-book-stack">
               <div>
-                <h2 className="nx-book-question font-display">Details</h2>
-                <p className="nx-panel-muted">For {nameOf(client)}</p>
+                <h2 className="nx-book-question font-display">Plan and time</h2>
+                <p className="nx-panel-muted">Booking for {nameOf(client)}</p>
               </div>
 
               {offering.plans.length > 0 ? (
@@ -380,8 +380,8 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
           {step === 3 && (
             <div className="nx-book-stack">
               <div>
-                <h2 className="nx-book-question font-display">Review &amp; pay</h2>
-                <p className="nx-panel-muted">Choose how this booking is paid.</p>
+                <h2 className="nx-book-question font-display">Payment</h2>
+                <p className="nx-panel-muted">How should this session be paid?</p>
               </div>
               <fieldset className="nx-choice-list nx-panel">
                 <legend className="nx-sr-only">Payment method</legend>
@@ -407,8 +407,8 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
         </div>
 
         {step > 0 && offering ? (
-          <aside className="nx-panel nx-book-aside" aria-label="Summary">
-            <h3 className="nx-label">Summary</h3>
+          <aside className="nx-panel nx-book-aside" aria-label="This booking">
+            <h3 className="nx-label">This booking</h3>
             {client ? (
               <div className="nx-book-line">
                 <span>
@@ -515,8 +515,8 @@ function ChooseStep({
   return (
     <div className="nx-book-stack">
       <div>
-        <h2 className="nx-book-question font-display">What are they booking?</h2>
-        <p className="nx-panel-muted">Search, or narrow by type.</p>
+        <h2 className="nx-book-question font-display">Which offering?</h2>
+        <p className="nx-panel-muted">Search by name, or filter by type.</p>
       </div>
       <div className="nx-book-search">
         <input
@@ -550,45 +550,42 @@ function ChooseStep({
           </button>
         ))}
       </div>
-      <div className="nx-panel nx-book-rows">
-        <div className="nx-book-row nx-book-row-head" aria-hidden>
-          <span>Offering</span>
-          <span>Next session</span>
-          <span>Price</span>
-        </div>
-        {shown.length === 0 ? (
-          <p className="nx-panel-muted" style={{ margin: '0.85rem' }}>
-            No offerings match.
-          </p>
-        ) : (
-          shown.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              className={`nx-book-row${o.id === selected ? ' nx-book-row-on' : ''}`}
-              onClick={() => onChoose(o)}
-            >
-              <span className="nx-book-who">
-                {o.image_url ? (
-                  <img className="nx-book-avatar" src={o.image_url} alt="" />
-                ) : (
-                  <span className="nx-book-avatar" aria-hidden>
-                    {initials(o.title)}
-                  </span>
-                )}
-                <span>
-                  <strong>{o.title}</strong>
-                  <small>
-                    {formatOf(o)} · {o.where}
-                  </small>
+      {shown.length === 0 ? (
+        <p className="nx-panel-muted">No offerings match.</p>
+      ) : (
+        <ul className="nx-off-grid">
+          {shown.map((o) => (
+            <li key={o.id}>
+              <button
+                type="button"
+                className={`nx-off-card${o.id === selected ? ' nx-off-card-on' : ''}`}
+                onClick={() => onChoose(o)}
+              >
+                <span className="nx-off-card-media">
+                  {o.image_url ? (
+                    <img src={o.image_url} alt="" />
+                  ) : (
+                    <span className="nx-off-card-ph" aria-hidden>
+                      {initials(o.title)}
+                    </span>
+                  )}
                 </span>
-              </span>
-              <span>{o.sessions[0] ? dayLabel(o.sessions[0].starts_at) : '—'}</span>
-              <strong>{priceLabel(o)}</strong>
-            </button>
-          ))
-        )}
-      </div>
+                <span className="nx-off-card-body">
+                  <span className="nx-off-card-tags">
+                    <span className="nx-off-tag">{formatOf(o)}</span>
+                  </span>
+                  <strong className="nx-book-card-title">{o.title}</strong>
+                  <span className="nx-off-card-meta">{o.where}</span>
+                  <span className="nx-off-card-foot">
+                    <span>{o.sessions[0] ? dayLabel(o.sessions[0].starts_at) : 'No session yet'}</span>
+                    <strong>{priceLabel(o)}</strong>
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   )
 }
@@ -611,8 +608,8 @@ function WhoStep({
   return (
     <div className="nx-book-stack">
       <div>
-        <h2 className="nx-book-question font-display">Who is it for?</h2>
-        <p className="nx-panel-muted">Pick an existing {people.singular}.</p>
+        <h2 className="nx-book-question font-display">Which {people.singular}?</h2>
+        <p className="nx-panel-muted">Choose someone already in your {people.plural} list.</p>
       </div>
       <input
         className="nx-input"
@@ -740,7 +737,7 @@ function SessionPicker({
         </div>
         <div className="nx-panel nx-slots">
           {times.length === 0 ? (
-            <p className="nx-panel-muted">Choose a marked day.</p>
+            <p className="nx-panel-muted">Pick a day that has a session.</p>
           ) : (
             times.map((s) => (
               <button

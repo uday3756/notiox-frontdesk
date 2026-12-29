@@ -5543,75 +5543,37 @@ code {
   margin: 0;
 }
 
+button.nx-off-card {
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  appearance: none;
+}
+
+button.nx-off-card .nx-off-card-media {
+  cursor: pointer;
+}
+
+.nx-book-card-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+
 .nx-book-search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 13rem;
   gap: 0.6rem;
 }
 
-.nx-book-rows {
-  padding: 0;
-  overflow: hidden;
-}
-
-.nx-book-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 7.5rem 7.5rem;
-  gap: 0.75rem;
-  align-items: center;
-  width: 100%;
-  padding: 0.7rem 0.9rem;
-  border: 0;
-  border-bottom: 1px solid var(--nx-line);
-  background: none;
-  font: inherit;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
-}
-
-.nx-book-row > :last-child {
-  text-align: right;
-}
-
-.nx-book-row:last-child {
-  border-bottom: 0;
-}
-
-button.nx-book-row:hover,
-.nx-book-row-on {
-  background: rgba(15, 118, 110, 0.07);
-}
-
-.nx-book-row-head {
-  cursor: default;
-  font-size: 0.72rem;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--nx-muted);
-  background: #fafbfc;
-}
-
-.nx-book-who {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.nx-book-who small,
 .nx-book-line small,
 .nx-choice-person small,
 .nx-slot small {
   display: block;
   color: var(--nx-muted);
   font-size: 0.8rem;
-}
-
-.nx-book-who strong {
-  display: block;
 }
 
 .nx-book-avatar {
@@ -5893,14 +5855,6 @@ button.nx-book-row:hover,
 @media (max-width: 640px) {
   .nx-book-search {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .nx-book-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .nx-book-row > :nth-child(2) {
-    display: none;
   }
 
   .nx-tabbar {
