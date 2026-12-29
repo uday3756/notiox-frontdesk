@@ -25,7 +25,7 @@ import {
   markActivity,
   setStoredMode,
 } from '~/lib/device'
-import { signOutHere, signOutOwner } from '~/lib/session'
+import { getAccessToken, signOutHere, signOutOwner } from '~/lib/session'
 
 type DeskContextValue = {
   role: DeskRole | null
@@ -49,6 +49,8 @@ export async function lockDesk() {
 export function DeskProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  // Lags `pathname` while navigating: it is the page actually on screen.
+  const renderedPath = useRouterState({ select: (s) => s.matches.at(-1)?.pathname ?? '/' })
   const features = useFrontdeskFeatures()
   const session = features.status === 'ready' ? features.session : null
   const role = session?.role ?? null
@@ -75,20 +77,30 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   // An owner who opens an admin page directly is using Admin.
   useEffect(() => {
-    if (role === 'owner' && isAdminPath(window.location.pathname) && getStoredMode() === 'desk') {
+    // The router's path, not window.location: the latter still shows the old page mid-navigation.
+    if (role === 'owner' && isAdminPath(pathname) && getStoredMode() === 'desk') {
       setStoredMode('admin')
       setModeState('admin')
     }
   }, [pathname, role])
 
   const signedOut = features.status === 'idle'
-  const blocked = role === 'staff' && isAdminPath(pathname)
+  const blocked = role === 'staff' && (isAdminPath(pathname) || isAdminPath(renderedPath))
   // Hold admin pages back until we know the role, so staff never see them flash.
   const checking = features.status === 'loading' && !isPublicPath(pathname)
 
   useEffect(() => {
     if (blocked) void navigate({ to: DESK_HOME, replace: true })
   }, [blocked, navigate])
+
+  // A locked shared desk reached by Back or a bookmark belongs on the PIN screen.
+  useEffect(() => {
+    if (!signedOut || isPublicPath(pathname) || !getDeviceToken()) return
+    // Re-read the session: `idle` can trail a sign-in that just happened.
+    void getAccessToken().then((token) => {
+      if (!token) void navigate({ to: '/lock', replace: true })
+    })
+  }, [signedOut, pathname, navigate])
 
   const shared = paired && role === 'staff'
 

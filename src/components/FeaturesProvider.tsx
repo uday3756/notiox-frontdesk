@@ -42,17 +42,18 @@ const FeaturesContext = createContext<FeaturesContextValue | null>(null)
 /**
  * Loads `doctors.frontdesk_features` for the signed-in owner (via bootstrap /
  * RLS `user_id = auth.uid()`). Missing session → idle (login / public routes).
+ * Starts as `loading` so no page mounts before we know who is signed in.
  *
  * A refetch (window focus, auth event) keeps the current features on screen
  * instead of dropping back to `loading`: `FeatureGate` unmounts its children
  * while loading, and that would blow away any editor state on the page.
  */
 export function FeaturesProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<FeaturesState>({ status: 'idle' })
+  const [state, setState] = useState<FeaturesState>({ status: 'loading' })
   const userRef = useRef<string | null>(null)
 
   const reload = useCallback(async () => {
-    const token = await getAccessToken()
+    const token = await getAccessToken().catch(() => null)
     if (!token) {
       userRef.current = null
       setState({ status: 'idle' })
