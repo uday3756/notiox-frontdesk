@@ -1,6 +1,7 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { useDesk } from '~/components/DeskProvider'
+import { FloatingAssistant } from '~/components/FloatingAssistant'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { QuickActions } from '~/components/QuickActions'
 import type { FrontdeskFeatureKey } from '~/lib/frontdesk-features'
@@ -118,6 +119,8 @@ export function AppShell({
       <main className="nx-main">{children}</main>
 
       {desk.isDesk ? null : <QuickActions />}
+
+      <FloatingAssistant />
 
       <nav className="nx-tabbar" aria-label="Primary">
         {tabs.map((tab) => {
