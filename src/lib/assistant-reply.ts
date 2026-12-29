@@ -30,6 +30,7 @@ const TYPE_PATTERNS: [SectionType, RegExp][] = [
   ['cta', /\bcta(?:\s+(?:banner|section))?\b/i],
   ['columns', /\bcolumns?\s+section\b/i],
   ['imageText', /\bimage\s*\+?\s*text\s+section\b/i],
+  ['imageCode', /\bimage\s*(?:\+|and)?\s*code(?:\s+section)?\b/i],
 ]
 
 export type AssistantPageRef = { title: string; slug: string }
@@ -285,6 +286,9 @@ export function knownSectionType(value: unknown): SectionType | null {
     column: 'columns',
     imagetext: 'imageText',
     imageandtext: 'imageText',
+    imagecode: 'imageCode',
+    imageandcode: 'imageCode',
+    'image+code': 'imageCode',
   }
   if (aliases[key]) return aliases[key]
   return SECTION_TYPES.find((type) => type.toLowerCase() === value.trim().toLowerCase()) ?? null

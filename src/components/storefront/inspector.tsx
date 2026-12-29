@@ -810,6 +810,33 @@ function SectionFields({
         </>
       )
 
+    case 'imageCode':
+      return (
+        <>
+          <Field
+            label="Heading"
+            value={section.heading || ''}
+            maxLength={120}
+            onChange={(heading) => set({ heading: heading || undefined } as Partial<Section>)}
+          />
+          <Field
+            label="Code"
+            multiline
+            rows={8}
+            value={section.code}
+            maxLength={4000}
+            hint="Shown as text visitors can copy. Not run as HTML, script, or an embed."
+            onChange={(code) => set({ code } as Partial<Section>)}
+          />
+          <Field
+            label="Copy button label"
+            value={section.copyLabel || 'Copy code'}
+            maxLength={40}
+            onChange={(copyLabel) => set({ copyLabel } as Partial<Section>)}
+          />
+        </>
+      )
+
     case 'imageText':
       return (
         <>

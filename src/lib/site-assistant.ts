@@ -44,6 +44,8 @@ export interface SiteAssistantEdits {
     subheading?: string
     body?: string
     description?: string
+    code?: string
+    copyLabel?: string
     textColor?: string
     backgroundColor?: string
     align?: 'left' | 'center'
@@ -58,6 +60,8 @@ export interface SiteAssistantEdits {
     heading?: string
     subtitle?: string
     body?: string
+    code?: string
+    copyLabel?: string
   }[]
   removeSections?: { page?: string; sectionId?: string; type?: string }[]
 }
@@ -131,7 +135,7 @@ function addSectionToPage(
 function sectionLabel(section: Section) {
   const record = section as Section & Record<string, unknown>
   const bits = [section.id, section.type]
-  for (const key of ['title', 'heading', 'subtitle', 'subheading', 'body', 'description']) {
+  for (const key of ['title', 'heading', 'subtitle', 'subheading', 'body', 'description', 'code', 'copyLabel']) {
     const value = record[key]
     if (typeof value === 'string' && value.trim()) bits.push(`${key}=${value.trim().slice(0, 90)}`)
   }
@@ -149,6 +153,8 @@ function patchSection(section: Section, edit: Record<string, unknown>): Section 
     subheading?: string
     body?: string
     description?: string
+    code?: string
+    copyLabel?: string
     height?: string
     typography?: Section['typography']
   }
@@ -164,6 +170,11 @@ function patchSection(section: Section, edit: Record<string, unknown>): Section 
   if (body && 'body' in patched) patched.body = body
   const description = shortText(edit.description, 400)
   if (description && 'description' in patched) patched.description = description
+  if (patched.type === 'imageCode' && typeof edit.code === 'string') {
+    patched.code = edit.code.trim().slice(0, 4000)
+  }
+  const copyLabel = shortText(edit.copyLabel, 40)
+  if (copyLabel && patched.type === 'imageCode') patched.copyLabel = copyLabel
   const height = shortText(edit.height, 8)
   if (
     (height === 'sm' || height === 'md' || height === 'lg' || height === 'full') &&
