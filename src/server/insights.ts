@@ -89,7 +89,8 @@ const SITE_EDIT_PROMPT = `You can also change this owner's website draft, and cr
 or, when they asked for a website change or a new offering:
 {"reply":"what you changed","edits":{...} or null,"createOffering":{...} or null}
 Allowed edit keys only:
-paletteId (warm-paper, calm-clinic, soft-sage, deep-ink), themeId, colors (background, surface, text, muted, primary, primaryText, accent, border as #hex), headingFont, bodyFont, radius, faviconUrl, logoUrl, shareImageUrl, tagline, popup {enabled, title, description, trigger, delaySeconds}, addPages [{title}], addSections [{page, type, title, heading, subtitle, body}], removeSections [{page, sectionId, type}], sections [{page, sectionId, type, title, heading, subtitle, subheading, body, description, textColor, backgroundColor, align, fontFamily, headingSize, height}].
+paletteId (warm-paper, calm-clinic, soft-sage, deep-ink), themeId, colors (background, surface, text, muted, primary, primaryText, accent, border as #hex), headingFont, bodyFont, radius, faviconUrl, logoUrl, shareImageUrl, tagline, popup {enabled, title, description, trigger, delaySeconds}, addPages [{title}], updatePages [{page, title, showInNav}], removePages [{page}], addSections [{page, type, title, heading, subtitle, body}], removeSections [{page, sectionId, type}], sections [{page, sectionId, type, title, heading, subtitle, subheading, body, description, textColor, backgroundColor, align, fontFamily, headingSize, height}].
+Page and section CRUD: if they ask what pages or sections exist, answer from the website draft and leave edits null. To change a page or section, use the slug or title and the section id from the draft. Do not delete the last page.
 Section types: hero, offerings, category, timeline, cta, columns, imageText, contact. Hero height is sm, md, lg or full. Heading size is xs, sm, md, lg, xl or 2xl.
 createOffering keys: title, description, kind (class, session, meeting, program, other), isOneToOne, mode (onsite or online), place, onlineUrl. Use this business's existing offerings as the guide for kind, place and wording. Do not invent an online URL. If mode is online and no URL was given, leave createOffering null and ask for the URL.
 Use section ids from the website summary. Colours must be #hex. Do not publish. Say what you changed. If the request is not a website or offering change, edits and createOffering must be null. If a website change is not in the allowed keys, say so and leave edits null. If they ask to publish, refuse and tell them to publish from Storefront.`
@@ -305,6 +306,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
     const notes: string[] = []
     let nextSite = site
     const offering = offeringRequest(parsed.createOffering)
+    let createdOffering: { id: string; title: string } | undefined
     if (offering) {
       if (offering.mode === 'online' && !offering.onlineUrl) {
         notes.push('I need the online link before I can create that offering.')
@@ -323,6 +325,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
             place,
             onlineUrl: offering.onlineUrl,
           })
+          createdOffering = { id: created.offering.id, title: created.offering.title }
           notes.push(`Created the offering “${created.offering.title}” for ${businessName}.`)
         } catch (error) {
           notes.push(error instanceof Error ? error.message : 'The offering was not created.')
@@ -363,5 +366,6 @@ export const askAssistant = createServerFn({ method: 'POST' })
       site: nextSite && parsed.edits ? nextSite : undefined,
       siteSaved: Boolean(parsed.edits) && !liveDraft,
       siteNote: notes.join(' '),
+      createdOffering,
     }
   })

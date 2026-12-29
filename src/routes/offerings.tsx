@@ -24,8 +24,10 @@ import {
 const QUICK_ACTIONS: OfferingQuickAction[] = ['create-offering', 'create-plan', 'plans']
 
 export const Route = createFileRoute('/offerings')({
-  validateSearch: (search: Record<string, unknown>): { do?: OfferingQuickAction } =>
-    QUICK_ACTIONS.includes(search.do as OfferingQuickAction) ? { do: search.do as OfferingQuickAction } : {},
+  validateSearch: (search: Record<string, unknown>): { do?: OfferingQuickAction; focus?: string } => ({
+    ...(QUICK_ACTIONS.includes(search.do as OfferingQuickAction) ? { do: search.do as OfferingQuickAction } : {}),
+    ...(typeof search.focus === 'string' && search.focus ? { focus: search.focus } : {}),
+  }),
   component: () => (
     <FeatureGate feature="offerings">
       <OfferingsPage />
@@ -57,7 +59,7 @@ function OfferingsPage() {
   const [planFocusKey, setPlanFocusKey] = useState(0)
   const detailRef = useRef<HTMLElement>(null)
   const topRef = useRef<HTMLDivElement>(null)
-  const { do: quickAction } = Route.useSearch()
+  const { do: quickAction, focus } = Route.useSearch()
   const navigate = useNavigate()
 
   const people = audienceLabels(undefined)
@@ -74,6 +76,20 @@ function OfferingsPage() {
     setPlansOpen(true)
     if (focusNew) setPlanFocusKey((k) => k + 1)
   }
+
+  useEffect(() => {
+    const reload = () => {
+      void state.reload()
+    }
+    window.addEventListener('nx-offerings-changed', reload)
+    return () => window.removeEventListener('nx-offerings-changed', reload)
+  }, [state.reload])
+
+  useEffect(() => {
+    if (!focus) return
+    setPanel(null)
+    setActiveOffering(focus)
+  }, [focus])
 
   useEffect(() => {
     if (!quickAction) return

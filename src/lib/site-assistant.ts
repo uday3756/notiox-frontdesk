@@ -31,6 +31,8 @@ export interface SiteAssistantEdits {
   tagline?: string
   popup?: Partial<Pick<SitePopup, 'enabled' | 'title' | 'description' | 'trigger' | 'delaySeconds'>>
   addPages?: { title: string }[]
+  updatePages?: { page?: string; title?: string; showInNav?: boolean }[]
+  removePages?: { page?: string }[]
   sections?: {
     page?: string
     sectionId?: string
@@ -87,12 +89,19 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 function findPage(site: SiteConfig, pageKey: string | null) {
-  const key = pageKey?.toLowerCase()
-  return (
-    site.pages.find((entry) => entry.slug === key || entry.title.toLowerCase() === key) ||
-    site.pages.find((entry) => entry.isHome) ||
-    site.pages[0]
-  )
+  if (!pageKey) return site.pages.find((entry) => entry.isHome) || site.pages[0]
+  const key = pageKey.toLowerCase()
+  return site.pages.find((entry) => entry.slug === key || entry.title.toLowerCase() === key)
+}
+
+function sectionLabel(section: Section) {
+  const record = section as Section & Record<string, unknown>
+  const bits = [section.id, section.type]
+  for (const key of ['title', 'heading', 'subtitle', 'subheading', 'body', 'description']) {
+    const value = record[key]
+    if (typeof value === 'string' && value.trim()) bits.push(`${key}=${value.trim().slice(0, 90)}`)
+  }
+  return bits.join(' ')
 }
 
 const SIZES = ['xs', 'sm', 'md', 'lg', 'xl', '2xl'] as const
@@ -152,15 +161,7 @@ export function siteAssistantSummary(site: SiteConfig): string {
   const colors = site.theme.overrides?.colors || {}
   const fonts = site.theme.overrides?.fonts || {}
   const pages = site.pages.map((page) => {
-    const sections = page.sections
-      .map((section) => {
-        const label =
-          ('title' in section && section.title) ||
-          ('heading' in section && section.heading) ||
-          section.type
-        return `${section.id} ${section.type} “${label}”`
-      })
-      .join('; ')
+    const sections = page.sections.map((section) => sectionLabel(section)).join('; ')
     return `- ${page.slug} (${page.title})${page.isHome ? ' home' : ''}: ${sections || 'no sections'}`
   })
   return [
@@ -307,6 +308,50 @@ export function applySiteAssistantEdits(
     notes.push(`Added the page “${page.title}”.`)
   }
 
+  const updatePages = Array.isArray(edits.updatePages) ? edits.updatePages : []
+  for (const item of updatePages.slice(0, 5)) {
+    const edit = asRecord(item)
+    const key = shortText(edit.page, 80)
+    const page = key ? findPage(next, key) : undefined
+    if (!page) {
+      notes.push(`Could not find the page ${key || ''}.`.trim())
+      continue
+    }
+    const title = shortText(edit.title, 60)
+    const showInNav = typeof edit.showInNav === 'boolean' ? edit.showInNav : page.showInNav
+    const slug = title ? uniquePageSlug(title, next.pages, page.slug) : page.slug
+    next.pages = reindexPages(
+      next.pages.map((entry) =>
+        entry.slug === page.slug ? { ...entry, title: title || entry.title, slug, showInNav } : entry,
+      ),
+    )
+    if (title) notes.push(`Renamed the page “${page.title}” to “${title}”.`)
+    else if (showInNav !== page.showInNav) {
+      notes.push(showInNav ? `Showing “${page.title}” in the menu.` : `Hid “${page.title}” from the menu.`)
+    }
+  }
+
+  const removePages = Array.isArray(edits.removePages) ? edits.removePages : []
+  for (const item of removePages.slice(0, 5)) {
+    const key = shortText(asRecord(item).page, 80)
+    const page = key ? findPage(next, key) : undefined
+    if (!page) {
+      notes.push(`Could not find the page ${key || ''}.`.trim())
+      continue
+    }
+    if (next.pages.length <= 1) {
+      notes.push('The last page cannot be deleted.')
+      continue
+    }
+    const remaining = next.pages.filter((entry) => entry.slug !== page.slug)
+    next.pages = reindexPages(remaining, page.isHome ? remaining[0]?.slug : undefined)
+    notes.push(
+      page.isHome
+        ? `Deleted the page “${page.title}”. “${remaining[0]?.title}” is now the home page.`
+        : `Deleted the page “${page.title}”.`,
+    )
+  }
+
   const addSections = Array.isArray(edits.addSections) ? edits.addSections : []
   for (const item of addSections.slice(0, 5)) {
     const edit = asRecord(item)
@@ -315,8 +360,12 @@ export function applySiteAssistantEdits(
       notes.push('That section type is not available.')
       continue
     }
-    const page = findPage(next, shortText(edit.page, 80))
-    if (!page) continue
+    const pageKey = shortText(edit.page, 80)
+    const page = findPage(next, pageKey)
+    if (!page) {
+      notes.push(`Could not find the page ${pageKey || ''}.`.trim())
+      continue
+    }
     let section = defaultSection(type as SectionType)
     section = patchSection(section, edit)
     page.sections = [...page.sections, section]
@@ -326,22 +375,35 @@ export function applySiteAssistantEdits(
   const removeSections = Array.isArray(edits.removeSections) ? edits.removeSections : []
   for (const item of removeSections.slice(0, 5)) {
     const edit = asRecord(item)
-    const page = findPage(next, shortText(edit.page, 80))
-    if (!page) continue
+    const pageKey = shortText(edit.page, 80)
+    const page = findPage(next, pageKey)
+    if (!page) {
+      notes.push(`Could not find the page ${pageKey || ''}.`.trim())
+      continue
+    }
     const sectionId = shortText(edit.sectionId, 40)
     const type = shortText(edit.type, 20)
+    if (!sectionId && !type) {
+      notes.push(`Name the section to remove from ${page.title}.`)
+      continue
+    }
     const before = page.sections.length
     page.sections = page.sections.filter(
       (entry) => !((sectionId && entry.id === sectionId) || (!sectionId && type && entry.type === type)),
     )
     if (page.sections.length < before) notes.push(`Removed a section from ${page.title}.`)
+    else notes.push(`Could not find that section on ${page.title}.`)
   }
 
   const sectionEdits = Array.isArray(edits.sections) ? edits.sections : []
   for (const item of sectionEdits.slice(0, 8)) {
     const edit = asRecord(item)
-    const page = findPage(next, shortText(edit.page, 80))
-    if (!page) continue
+    const pageKey = shortText(edit.page, 80)
+    const page = findPage(next, pageKey)
+    if (!page) {
+      notes.push(`Could not find the page ${pageKey || ''}.`.trim())
+      continue
+    }
     const sectionId = shortText(edit.sectionId, 40)
     const type = shortText(edit.type, 20)
     const section = page.sections.find(
