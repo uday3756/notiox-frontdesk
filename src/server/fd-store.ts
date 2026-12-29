@@ -17,7 +17,7 @@ import type {
   WorkSignal,
 } from '~/lib/types'
 import { normalizeAudience } from '~/lib/audience'
-import type { DeskSettings, DeskStaff } from '~/lib/desk'
+import type { Booking, DeskSettings, DeskStaff } from '~/lib/desk'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 
 const MARKER = '__nxfd__'
@@ -43,6 +43,7 @@ export type WorkspaceBlob = {
   storefront?: OwnerStorefrontLink | null
   staff?: DeskStaff[]
   desk?: DeskSettings
+  bookings?: Booking[]
   /** Changes on every write; `mutateWorkspace` compares it to detect races. */
   fdRev?: string
   bio?: string
@@ -68,6 +69,7 @@ function emptyBlob(): Blob {
     storefront: null,
     staff: [],
     desk: {},
+    bookings: [],
     bio: '',
   }
 }
@@ -238,14 +240,15 @@ export async function loadWorkspace(
       storefront: notesBlob.storefront ?? null,
       staff: notesBlob.staff || [],
       desk: notesBlob.desk || {},
+      bookings: notesBlob.bookings || [],
       fdRev: notesBlob.fdRev,
     },
   }
 }
 
 /**
- * Compare-and-swap write of the workspace blob. Unlock attempts come from several devices
- * at once and unlock codes must be consumed exactly once, so a write only lands
+ * Compare-and-swap write of the workspace blob. Bookings and unlock attempts come from several
+ * devices at once and unlock codes must be consumed exactly once, so a write only lands
  * if the revision it read is still current; otherwise re-read and re-apply.
  * `apply` must be safe to run more than once.
  *
@@ -295,8 +298,8 @@ export async function mutateWorkspace<T>(
 }
 
 /**
- * Persist the workspace for the owner-side editors. Staff, unlock codes and
- * desk settings are only ever changed through `mutateWorkspace`, so the stored values
+ * Persist the workspace for the owner-side editors. Staff, unlock codes, desk settings
+ * and bookings are only ever changed through `mutateWorkspace`, so the stored values
  * win over whatever this request loaded earlier.
  */
 export async function saveNotesBlob(
@@ -306,8 +309,8 @@ export async function saveNotesBlob(
   blob: Blob,
 ) {
   await mutateWorkspace(doctorId, (current) => {
-    const { staff, desk } = current
-    Object.assign(current, blob, { staff, desk })
+    const { staff, desk, bookings } = current
+    Object.assign(current, blob, { staff, desk, bookings })
     return { result: undefined, changed: true, bio }
   })
 }

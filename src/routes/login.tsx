@@ -111,7 +111,7 @@ function LoginPage() {
             color: '#99f6e4',
           }}
         >
-          Admin and Front Desk
+          Dashboard and Front Desk
         </div>
         <h1 className="font-display">NotioX Front Desk</h1>
         <p>

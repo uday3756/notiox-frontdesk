@@ -92,7 +92,11 @@ function ClientDetailPage() {
           <p>{client.email}</p>
         </div>
         <div className="nx-page-actions">
-          {isDesk ? null : (
+          {isDesk ? (
+            <Link to="/book" search={{ client: client.id }} className="nx-btn nx-btn-primary">
+              New booking
+            </Link>
+          ) : (
             <Link to="/tasks" className="nx-btn nx-btn-primary">
               New assignment
             </Link>

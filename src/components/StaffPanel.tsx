@@ -81,7 +81,7 @@ export function StaffPanel() {
     <section className="nx-panel nx-animate-in" style={{ maxWidth: 720, marginBottom: '1rem' }} id="staff">
       <h2 className="nx-panel-title">Front desk staff</h2>
       <p className="nx-panel-muted">
-        Staff sign in to Front Desk only: clients and assignments. They cannot open Admin.
+        Staff sign in to Front Desk only: bookings, clients and assignments. They cannot open Dashboard.
       </p>
 
       {msg ? (

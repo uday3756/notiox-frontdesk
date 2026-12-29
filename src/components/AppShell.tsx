@@ -16,6 +16,7 @@ const BASE_TABS = [
   },
   { to: '/tasks', label: 'Assignments', icon: IconTasks, feature: 'tasks' as const },
   { to: '/offerings', label: 'Offerings', icon: IconOffer, feature: 'offerings' as const },
+  { to: '/bookings', label: 'Bookings', icon: IconTicket, feature: 'offerings' as const },
   {
     to: '/storefront',
     label: 'Storefront',
@@ -34,8 +35,10 @@ const BASE_TABS = [
   labelKey?: 'people'
 }>
 
-/** Front Desk: CRM and assignments; nothing that creates catalog or site content. */
+/** Front Desk: CRM, assignments and bookings; nothing that creates catalog or site content. */
 const DESK_TABS = [
+  { to: '/book', label: 'Book', icon: IconBook, feature: 'offerings' as const },
+  { to: '/bookings', label: 'Bookings', icon: IconTicket, feature: 'offerings' as const },
   {
     to: '/clients',
     labelKey: 'people' as const,
@@ -73,17 +76,17 @@ export function AppShell({
   return (
     <div className="nx-shell">
       <header className="nx-topbar">
-        <div>
-          <div className="nx-topbar-brand">{brand}</div>
-          {subtitle ? <div className="nx-topbar-sub">{subtitle}</div> : null}
-        </div>
-        <div className="nx-topbar-actions">
+        <div className="nx-topbar-lead">
+          <div>
+            <div className="nx-topbar-brand">{brand}</div>
+            {subtitle ? <div className="nx-topbar-sub">{subtitle}</div> : null}
+          </div>
           {desk.role === 'owner' ? (
             <div className="nx-ins-range nx-mode-switch" role="group" aria-label="Mode">
               {(
                 [
-                  ['admin', 'Admin'],
                   ['desk', 'Front Desk'],
+                  ['admin', 'Dashboard'],
                 ] as const
               ).map(([id, label]) => {
                 const active = (id === 'desk') === desk.isDesk
@@ -101,6 +104,8 @@ export function AppShell({
               })}
             </div>
           ) : null}
+        </div>
+        <div className="nx-topbar-actions">
           {desk.role === 'staff' ? (
             <span className="nx-badge nx-badge-active">Front Desk · {desk.staffName}</span>
           ) : null}
@@ -294,6 +299,28 @@ function IconCal({ active }: { active: boolean }) {
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
       <rect x="4" y="5" width="16" height="15" rx="2" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} />
       <path d="M8 3v4M16 3v4M4 10h16" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconBook({ active }: { active: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} />
+      <path d="M12 8v8M8 12h8" stroke="currentColor" strokeWidth={active ? 2.2 : 1.7} strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function IconTicket({ active }: { active: boolean }) {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4V7ZM14 7v10"
+        stroke="currentColor"
+        strokeWidth={active ? 2.2 : 1.7}
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
