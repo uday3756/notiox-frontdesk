@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
+import { useDesk } from '~/components/DeskProvider'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { audienceLabels } from '~/lib/audience'
 import { getAccessToken } from '~/lib/session'
@@ -21,6 +22,7 @@ function ClientDetailPage() {
   const state = useOwnerQuery(fetchClient, { requireAuth: true })
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
+  const { isDesk } = useDesk()
 
   const people = audienceLabels(state.status === 'ready' ? state.data.audience : undefined)
 
@@ -90,9 +92,11 @@ function ClientDetailPage() {
           <p>{client.email}</p>
         </div>
         <div className="nx-page-actions">
-          <Link to="/tasks" className="nx-btn nx-btn-primary">
-            New assignment
-          </Link>
+          {isDesk ? null : (
+            <Link to="/tasks" className="nx-btn nx-btn-primary">
+              New assignment
+            </Link>
+          )}
         </div>
       </header>
 
@@ -156,7 +160,7 @@ function ClientDetailPage() {
                 <th>Task</th>
                 <th>Status</th>
                 <th>Completed</th>
-                <th>Owner note</th>
+                {isDesk ? null : <th>Owner note</th>}
               </tr>
             </thead>
             <tbody>
@@ -185,30 +189,32 @@ function ClientDetailPage() {
                       </select>
                     </td>
                     <td>{a.completed_at ? new Date(a.completed_at).toLocaleDateString() : '—'}</td>
-                    <td>
-                      <select
-                        className="nx-select"
-                        style={{ minWidth: 140 }}
-                        value={a.owner_signal || ''}
-                        disabled={busy}
-                        onChange={(e) => {
-                          const v = e.target.value
-                          if (!v) {
-                            patchAssignment({ assignmentId: a.id, clearOwnerSignal: true })
-                          } else {
-                            patchAssignment({
-                              assignmentId: a.id,
-                              ownerSignal: v as WorkSignal,
-                            })
-                          }
-                        }}
-                      >
-                        <option value="">Auto</option>
-                        <option value="on_track">On track</option>
-                        <option value="needs_attention">Needs attention</option>
-                        <option value="at_risk">At risk</option>
-                      </select>
-                    </td>
+                    {isDesk ? null : (
+                      <td>
+                        <select
+                          className="nx-select"
+                          style={{ minWidth: 140 }}
+                          value={a.owner_signal || ''}
+                          disabled={busy}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            if (!v) {
+                              patchAssignment({ assignmentId: a.id, clearOwnerSignal: true })
+                            } else {
+                              patchAssignment({
+                                assignmentId: a.id,
+                                ownerSignal: v as WorkSignal,
+                              })
+                            }
+                          }}
+                        >
+                          <option value="">Auto</option>
+                          <option value="on_track">On track</option>
+                          <option value="needs_attention">Needs attention</option>
+                          <option value="at_risk">At risk</option>
+                        </select>
+                      </td>
+                    )}
                   </tr>
                 )
               })}

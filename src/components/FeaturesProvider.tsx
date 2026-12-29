@@ -4,21 +4,33 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react'
+import { audienceLabels } from '~/lib/audience'
+import type { DeskRole } from '~/lib/desk'
 import {
   emptyFrontdeskFeatures,
   normalizeFrontdeskFeatures,
   type FrontdeskFeatures,
 } from '~/lib/frontdesk-features'
-import { getAccessToken } from '~/lib/session'
+import { ensureSupabaseBrowser, getAccessToken } from '~/lib/session'
 import { getBootstrap } from '~/server/data'
+
+/** Who is signed in, as resolved by the server. */
+export type DeskSession = {
+  userId: string
+  role: DeskRole
+  staffName: string | null
+  idleMinutes: number
+  peopleLabel: string
+}
 
 type FeaturesState =
   | { status: 'idle' | 'loading' }
-  | { status: 'ready'; features: FrontdeskFeatures }
-  | { status: 'error'; message: string; features: FrontdeskFeatures }
+  | { status: 'ready'; features: FrontdeskFeatures; session: DeskSession }
+  | { status: 'error'; message: string; features: FrontdeskFeatures; session?: undefined }
 
 type FeaturesContextValue = FeaturesState & {
   reload: () => Promise<void>
@@ -37,22 +49,38 @@ const FeaturesContext = createContext<FeaturesContextValue | null>(null)
  */
 export function FeaturesProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<FeaturesState>({ status: 'idle' })
+  const userRef = useRef<string | null>(null)
 
   const reload = useCallback(async () => {
     const token = await getAccessToken()
     if (!token) {
+      userRef.current = null
       setState({ status: 'idle' })
       return
     }
+    // A different person signed in: never keep showing the previous one's access.
+    const userId = tokenSubject(token)
+    const switched = userRef.current !== userId
+    userRef.current = userId
     setState((prev) =>
-      prev.status === 'ready' || prev.status === 'error' ? prev : { status: 'loading' },
+      !switched && (prev.status === 'ready' || prev.status === 'error')
+        ? prev
+        : { status: 'loading' },
     )
     try {
       const boot = await getBootstrap({ data: { accessToken: token } })
-      const features = normalizeFrontdeskFeatures(
-        'features' in boot ? boot.features : undefined,
-      )
-      setState({ status: 'ready', features })
+      const features = normalizeFrontdeskFeatures(boot.features)
+      setState({
+        status: 'ready',
+        features,
+        session: {
+          userId,
+          role: boot.role,
+          staffName: boot.staffName,
+          idleMinutes: boot.idleMinutes,
+          peopleLabel: audienceLabels(boot.audience).titlePlural,
+        },
+      })
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Failed to load features'
       setState((prev) =>
@@ -73,8 +101,7 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
     window.addEventListener('focus', onFocus)
 
     let unsub: (() => void) | undefined
-    void import('~/lib/supabase.browser').then(({ getSupabaseBrowser }) => {
-      const sb = getSupabaseBrowser()
+    void ensureSupabaseBrowser().then((sb) => {
       if (!sb) return
       const { data } = sb.auth.onAuthStateChange(() => {
         void reload()
@@ -113,4 +140,13 @@ export function useFrontdeskFeatures(): FeaturesContextValue {
     }
   }
   return ctx
+}
+
+function tokenSubject(token: string): string {
+  try {
+    const body = token.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/')
+    return String((JSON.parse(atob(body)) as { sub?: string }).sub || token)
+  } catch {
+    return token
+  }
 }

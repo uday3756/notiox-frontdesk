@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useCallback, useMemo, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
+import { useDesk } from '~/components/DeskProvider'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { audienceLabels } from '~/lib/audience'
 import { premiumPlanLabel } from '~/lib/premium'
@@ -21,6 +22,7 @@ function ClientsListPage() {
   const state = useOwnerQuery(fetchClients, { requireAuth: true })
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<StatusFilter>('all')
+  const { isDesk } = useDesk()
 
   const premiumIds = useMemo(() => {
     if (state.status !== 'ready') return new Set<string>()
@@ -68,7 +70,10 @@ function ClientsListPage() {
     )
   }
 
-  const { clients, premium } = state.data
+  const { clients } = state.data
+  // Premium purchases are owner revenue reporting, not part of the front desk CRM.
+  const premium = isDesk ? null : state.data.premium
+  const showPremium = !isDesk
   const counts = {
     all: clients.length,
     active: clients.filter((c) => c.status === 'active').length,
@@ -83,26 +88,36 @@ function ClientsListPage() {
         <div>
           <h1 className="font-display">{people.titlePlural}</h1>
           <p>
-            {clients.length} from your Supabase links · showing {filtered.length}. Owner-scoped only.
-            Premium counts users who used <strong>your</strong> refer code (any user type).
+            {isDesk ? (
+              `${clients.length} ${people.plural} · showing ${filtered.length}`
+            ) : (
+              <>
+                {clients.length} from your Supabase links · showing {filtered.length}. Owner-scoped
+                only. Premium counts users who used <strong>your</strong> refer code (any user type).
+              </>
+            )}
           </p>
         </div>
         <div className="nx-page-actions">
-          <Link to="/codes" className="nx-btn nx-btn-primary">
-            Invite via code
-          </Link>
+          {isDesk ? null : (
+            <Link to="/codes" className="nx-btn nx-btn-primary">
+              Invite via code
+            </Link>
+          )}
         </div>
       </header>
 
-      <div className="nx-grid-stats nx-animate-in" style={{ marginBottom: '1rem' }}>
-        <div className="nx-panel nx-stat nx-insight nx-insight-teal">
-          <span>Premium purchases</span>
-          <strong>{counts.premium}</strong>
-          <em>Via your refer code</em>
+      {showPremium ? (
+        <div className="nx-grid-stats nx-animate-in" style={{ marginBottom: '1rem' }}>
+          <div className="nx-panel nx-stat nx-insight nx-insight-teal">
+            <span>Premium purchases</span>
+            <strong>{counts.premium}</strong>
+            <em>Via your refer code</em>
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      {!premium?.sourceAvailable ? (
+      {showPremium && !premium?.sourceAvailable ? (
         <div className="nx-callout nx-animate-in" style={{ marginBottom: '1rem' }}>
           {premium?.note ||
             'Premium plan data needs SUPABASE_SERVICE_ROLE_KEY on the server to read subscriptions.'}
@@ -173,7 +188,9 @@ function ClientsListPage() {
             ['inactive', `Inactive (${counts.inactive})`],
             ['premium', `Premium (${counts.premium})`],
           ] as const
-        ).map(([value, label]) => (
+        )
+          .filter(([value]) => showPremium || value !== 'premium')
+          .map(([value, label]) => (
           <button
             key={value}
             type="button"
@@ -202,7 +219,7 @@ function ClientsListPage() {
                 <th>Email</th>
                 <th>Status</th>
                 <th>Code</th>
-                <th>Plan</th>
+                {showPremium ? <th>Plan</th> : null}
                 <th />
               </tr>
             </thead>
@@ -221,13 +238,15 @@ function ClientsListPage() {
                       </span>
                     </td>
                     <td>{c.tags[0] || '—'}</td>
-                    <td>
-                      {prem ? (
-                        <span className="nx-badge nx-badge-active">{premiumPlanLabel(prem.plan)}</span>
-                      ) : (
-                        <span style={{ color: 'var(--nx-muted)', fontSize: '0.85rem' }}>—</span>
-                      )}
-                    </td>
+                    {showPremium ? (
+                      <td>
+                        {prem ? (
+                          <span className="nx-badge nx-badge-active">{premiumPlanLabel(prem.plan)}</span>
+                        ) : (
+                          <span style={{ color: 'var(--nx-muted)', fontSize: '0.85rem' }}>—</span>
+                        )}
+                      </td>
+                    ) : null}
                     <td>
                       <Link
                         to="/clients/$clientId"

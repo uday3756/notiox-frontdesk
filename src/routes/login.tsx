@@ -1,11 +1,17 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
+import { DESK_HOME } from '~/lib/desk'
 import { useEffect, useState } from 'react'
 import {
   configureSupabaseBrowser,
   getSupabaseBrowser,
   isSupabaseBrowserReady,
 } from '~/lib/supabase.browser'
+import { lockDesk } from '~/components/DeskProvider'
+import { getDeviceToken, markActivity, setDeviceToken, setStoredMode } from '~/lib/device'
 import { hasSupabase } from '~/lib/env'
+import { signOutHere } from '~/lib/session'
+import { getBootstrap } from '~/server/data'
+import { pairSharedDevice } from '~/server/staff'
 import { getPublicConfig } from '~/server/public-config'
 
 export const Route = createFileRoute('/login')({
@@ -20,6 +26,12 @@ function LoginPage() {
   const [busy, setBusy] = useState(false)
   const [supabaseReady, setSupabaseReady] = useState(() => hasSupabase() || isSupabaseBrowserReady())
   const [checking, setChecking] = useState(!hasSupabase())
+  const [paired, setPaired] = useState(false)
+  const [shareDevice, setShareDevice] = useState(false)
+
+  useEffect(() => {
+    setPaired(Boolean(getDeviceToken()))
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -58,9 +70,28 @@ function LoginPage() {
     }
 
     try {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      const { data: signIn, error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) throw error
-      navigate({ to: '/dashboard' })
+      const accessToken = signIn.session.access_token
+      // Refuses a login with no practice (or a turned-off staff account) before any page loads.
+      const boot = await getBootstrap({ data: { accessToken } }).catch(async (e: unknown) => {
+        await signOutHere()
+        throw e
+      })
+      if (shareDevice) {
+        const { deviceToken } = await pairSharedDevice({ data: { accessToken } })
+        setDeviceToken(deviceToken)
+      }
+      markActivity()
+      if (boot.role === 'staff') {
+        await navigate({ to: DESK_HOME })
+      } else if (shareDevice) {
+        // The admin only set the device up; leave it locked for staff.
+        await lockDesk()
+      } else {
+        setStoredMode('admin')
+        await navigate({ to: '/dashboard' })
+      }
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Sign in failed')
     } finally {
@@ -80,22 +111,22 @@ function LoginPage() {
             color: '#99f6e4',
           }}
         >
-          Owner console
+          Admin and Front Desk
         </div>
         <h1 className="font-display">NotioX Front Desk</h1>
         <p>
-          Back office creates your owner account (name, role, code, password). You sign in here and
-          only see your own clients.
+          Admins run the practice. Front desk staff book offerings, look up clients and follow
+          assignments.
         </p>
       </section>
 
       <section className="nx-login-panel">
         <div className="nx-panel nx-login-card nx-animate-in-delay">
           <h2 className="font-display" style={{ margin: '0 0 0.35rem', fontSize: '1.35rem' }}>
-            Owner sign in
+            Sign in
           </h2>
           <p style={{ margin: '0 0 1.1rem', color: 'var(--nx-muted)', fontSize: '0.92rem' }}>
-            Use the email and password issued by back office. Self-signup is disabled.
+            Admins use the login issued by back office. Staff use the login their admin created.
           </p>
 
           {!checking && !supabaseReady && (
@@ -136,6 +167,21 @@ function LoginPage() {
                 minLength={6}
               />
             </div>
+            {paired ? (
+              <p className="nx-panel-muted" style={{ margin: 0 }}>
+                This is a shared front desk: staff sessions lock when left idle.{' '}
+                <Link to="/lock">Unlock with a code</Link>
+              </p>
+            ) : (
+              <label className="nx-check">
+                <input
+                  type="checkbox"
+                  checked={shareDevice}
+                  onChange={(e) => setShareDevice(e.target.checked)}
+                />
+                <span>Use this device as a shared front desk</span>
+              </label>
+            )}
             <button
               className="nx-btn nx-btn-primary"
               type="submit"

@@ -1,11 +1,9 @@
-import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
-import { useEffect, useState, type ReactNode } from 'react'
+import { Link, useRouterState } from '@tanstack/react-router'
+import type { ReactNode } from 'react'
+import { useDesk } from '~/components/DeskProvider'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { QuickActions } from '~/components/QuickActions'
-import { audienceLabels } from '~/lib/audience'
 import type { FrontdeskFeatureKey } from '~/lib/frontdesk-features'
-import { getAccessToken, signOutOwner } from '~/lib/session'
-import { getBootstrap } from '~/server/data'
 
 const BASE_TABS = [
   { to: '/dashboard', label: 'Home', icon: IconHome, feature: 'dashboard' as const },
@@ -36,6 +34,18 @@ const BASE_TABS = [
   labelKey?: 'people'
 }>
 
+/** Front Desk: CRM and assignments; nothing that creates catalog or site content. */
+const DESK_TABS = [
+  {
+    to: '/clients',
+    labelKey: 'people' as const,
+    label: 'Clients',
+    icon: IconPeople,
+    feature: 'clients' as const,
+  },
+  { to: '/tasks', label: 'Assignments', icon: IconTasks, feature: 'tasks' as const },
+] as const
+
 function tabActive(pathname: string, to: string) {
   if (to === '/dashboard') return pathname === '/dashboard' || pathname === '/'
   return pathname === to || pathname.startsWith(`${to}/`)
@@ -53,37 +63,12 @@ export function AppShell({
   /** Plural label for the people tab (patients, students, …). */
   peopleLabel?: string
 }) {
-  const navigate = useNavigate()
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const features = useFrontdeskFeatures()
-  const [resolvedPeople, setResolvedPeople] = useState(peopleLabel || 'Clients')
-
-  useEffect(() => {
-    if (peopleLabel) {
-      setResolvedPeople(peopleLabel)
-      return
-    }
-    let cancelled = false
-    ;(async () => {
-      try {
-        const accessToken = await getAccessToken()
-        if (!accessToken || cancelled) return
-        const boot = await getBootstrap({ data: { accessToken } })
-        if (cancelled) return
-        setResolvedPeople(audienceLabels(boot.audience).titlePlural)
-      } catch {
-        /* keep default */
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [peopleLabel])
-
-  async function onSignOut() {
-    await signOutOwner()
-    navigate({ to: '/login' })
-  }
+  const desk = useDesk()
+  const people =
+    peopleLabel || (features.status === 'ready' ? features.session.peopleLabel : 'Clients')
+  const tabs = desk.isDesk ? DESK_TABS : BASE_TABS
 
   return (
     <div className="nx-shell">
@@ -92,20 +77,48 @@ export function AppShell({
           <div className="nx-topbar-brand">{brand}</div>
           {subtitle ? <div className="nx-topbar-sub">{subtitle}</div> : null}
         </div>
-        <button type="button" className="nx-topbar-signout" onClick={onSignOut}>
-          Sign out
-        </button>
+        <div className="nx-topbar-actions">
+          {desk.role === 'owner' ? (
+            <div className="nx-ins-range nx-mode-switch" role="group" aria-label="Mode">
+              {(
+                [
+                  ['admin', 'Admin'],
+                  ['desk', 'Front Desk'],
+                ] as const
+              ).map(([id, label]) => {
+                const active = (id === 'desk') === desk.isDesk
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={active ? 'nx-ins-range-active' : undefined}
+                    aria-pressed={active}
+                    onClick={() => desk.setMode(id)}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+          {desk.role === 'staff' ? (
+            <span className="nx-badge nx-badge-active">Front Desk · {desk.staffName}</span>
+          ) : null}
+          <button type="button" className="nx-topbar-signout" onClick={() => void desk.leave()}>
+            {desk.shared ? 'Lock' : 'Sign out'}
+          </button>
+        </div>
       </header>
 
       <main className="nx-main">{children}</main>
 
-      <QuickActions />
+      {desk.isDesk ? null : <QuickActions />}
 
       <nav className="nx-tabbar" aria-label="Primary">
-        {BASE_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const active = tabActive(pathname, tab.to)
           const Icon = tab.icon
-          const label = 'labelKey' in tab && tab.labelKey === 'people' ? resolvedPeople : tab.label
+          const label = 'labelKey' in tab && tab.labelKey === 'people' ? people : tab.label
           const locked =
             (features.status === 'ready' || features.status === 'error') &&
             !features.isEnabled(tab.feature)

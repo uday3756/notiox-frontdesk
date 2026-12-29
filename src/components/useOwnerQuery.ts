@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { getDeviceToken } from '~/lib/device'
 import { getAccessToken } from '~/lib/session'
 
 type LoadState<T> =
@@ -18,12 +19,17 @@ export function useOwnerQuery<T>(
   const navigate = useNavigate()
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' })
 
+  // A shared desk goes back to its PIN screen rather than the password form.
+  const toSignIn = useCallback(() => {
+    void navigate({ to: getDeviceToken() ? '/lock' : '/login' })
+  }, [navigate])
+
   const reload = useCallback(async () => {
     setState({ status: 'loading' })
     try {
       const token = (await getAccessToken()) || undefined
       if (opts?.requireAuth && !token) {
-        navigate({ to: '/login' })
+        toSignIn()
         return
       }
       const data = await fetcher(token)
@@ -31,12 +37,12 @@ export function useOwnerQuery<T>(
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Failed to load'
       if (opts?.requireAuth && /sign|auth|owner|session|login/i.test(message)) {
-        navigate({ to: '/login' })
+        toSignIn()
         return
       }
       setState({ status: 'error', message })
     }
-  }, [fetcher, navigate, opts?.requireAuth])
+  }, [fetcher, toSignIn, opts?.requireAuth])
 
   useEffect(() => {
     void reload()

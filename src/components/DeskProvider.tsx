@@ -1,0 +1,188 @@
+import { useNavigate, useRouterState } from '@tanstack/react-router'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
+import {
+  DESK_HOME,
+  IDLE_GRACE_SECONDS,
+  isAdminPath,
+  isPublicPath,
+  type DeskMode,
+  type DeskRole,
+} from '~/lib/desk'
+import {
+  getDeviceToken,
+  getLastActivity,
+  getStoredMode,
+  markActivity,
+  setStoredMode,
+} from '~/lib/device'
+import { signOutHere, signOutOwner } from '~/lib/session'
+
+type DeskContextValue = {
+  role: DeskRole | null
+  staffName: string | null
+  /** Front Desk view: always for staff, a choice for the owner. */
+  isDesk: boolean
+  /** Staff on a paired device: idle lock applies. */
+  shared: boolean
+  setMode: (mode: DeskMode) => void
+  leave: () => Promise<void>
+}
+
+const DeskContext = createContext<DeskContextValue | null>(null)
+
+export async function lockDesk() {
+  await signOutHere()
+  // A full load drops everything the previous person had on screen.
+  window.location.replace('/lock')
+}
+
+export function DeskProvider({ children }: { children: ReactNode }) {
+  const navigate = useNavigate()
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const features = useFrontdeskFeatures()
+  const session = features.status === 'ready' ? features.session : null
+  const role = session?.role ?? null
+  const [mode, setModeState] = useState<DeskMode>('admin')
+  const [paired, setPaired] = useState(false)
+
+  useEffect(() => {
+    setModeState(getStoredMode())
+  }, [])
+
+  useEffect(() => {
+    setPaired(Boolean(getDeviceToken()))
+  }, [pathname, session?.userId])
+
+  const setMode = useCallback(
+    (next: DeskMode) => {
+      setStoredMode(next)
+      setModeState(next)
+      if (next === 'desk' && isAdminPath(window.location.pathname)) void navigate({ to: DESK_HOME })
+      if (next === 'admin') void navigate({ to: '/dashboard' })
+    },
+    [navigate],
+  )
+
+  // An owner who opens an admin page directly is using Admin.
+  useEffect(() => {
+    if (role === 'owner' && isAdminPath(window.location.pathname) && getStoredMode() === 'desk') {
+      setStoredMode('admin')
+      setModeState('admin')
+    }
+  }, [pathname, role])
+
+  const signedOut = features.status === 'idle'
+  const blocked = role === 'staff' && isAdminPath(pathname)
+  // Hold admin pages back until we know the role, so staff never see them flash.
+  const checking = features.status === 'loading' && !isPublicPath(pathname)
+
+  useEffect(() => {
+    if (blocked) void navigate({ to: DESK_HOME, replace: true })
+  }, [blocked, navigate])
+
+  const shared = paired && role === 'staff'
+
+  const leave = useCallback(async () => {
+    if (shared) return lockDesk()
+    if (role === 'staff') await signOutHere()
+    else await signOutOwner()
+    await navigate({ to: '/login' })
+  }, [navigate, role, shared])
+
+  const value = useMemo<DeskContextValue>(
+    () => ({
+      role,
+      staffName: session?.staffName ?? null,
+      isDesk: role === 'staff' || (role === 'owner' && mode === 'desk'),
+      shared,
+      setMode,
+      leave,
+    }),
+    [role, session?.staffName, mode, shared, setMode, leave],
+  )
+
+  return (
+    <DeskContext.Provider value={value}>
+      {blocked || checking ? (
+        <p style={{ color: 'var(--nx-muted)', padding: '1.25rem' }}>Checking access…</p>
+      ) : (
+        children
+      )}
+      {shared && !signedOut && session ? <IdleLock minutes={session.idleMinutes} /> : null}
+    </DeskContext.Provider>
+  )
+}
+
+/**
+ * While someone is using the desk there is no timer. After a short quiet spell
+ * the countdown appears; any input cancels it, and at zero the desk locks.
+ * The last activity time is shared through storage so tabs agree and a reload
+ * or a sleeping tablet cannot extend the session.
+ */
+function IdleLock({ minutes }: { minutes: number }) {
+  const [remaining, setRemaining] = useState<number | null>(null)
+  const locking = useRef(false)
+
+  useEffect(() => {
+    const limit = IDLE_GRACE_SECONDS * 1000 + minutes * 60_000
+
+    const check = () => {
+      if (locking.current) return
+      const idle = Date.now() - getLastActivity()
+      if (idle >= limit) {
+        locking.current = true
+        void lockDesk()
+        return
+      }
+      setRemaining(idle >= IDLE_GRACE_SECONDS * 1000 ? Math.ceil((limit - idle) / 1000) : null)
+    }
+
+    const onActivity = () => {
+      if (locking.current) return
+      const idle = Date.now() - getLastActivity()
+      if (idle >= limit) return check()
+      if (idle > 500) markActivity()
+      setRemaining(null)
+    }
+
+    if (!getLastActivity()) markActivity()
+    check()
+    const events = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll'] as const
+    for (const name of events) window.addEventListener(name, onActivity, { capture: true, passive: true })
+    document.addEventListener('visibilitychange', check)
+    const timer = window.setInterval(check, 500)
+    return () => {
+      for (const name of events) window.removeEventListener(name, onActivity, { capture: true })
+      document.removeEventListener('visibilitychange', check)
+      window.clearInterval(timer)
+    }
+  }, [minutes])
+
+  if (remaining === null) return null
+  const clock = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`
+  return (
+    <div className="nx-idle" role="status">
+      <strong>Locking in {clock}</strong>
+      <span>Touch or move to stay signed in</span>
+      <button type="button" className="nx-btn nx-btn-ghost" onClick={() => void lockDesk()}>
+        Lock now
+      </button>
+    </div>
+  )
+}
+
+export function useDesk(): DeskContextValue {
+  const ctx = useContext(DeskContext)
+  if (!ctx) throw new Error('useDesk needs DeskProvider')
+  return ctx
+}
