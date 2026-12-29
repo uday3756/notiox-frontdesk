@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DolphinMark } from '~/components/DolphinMark'
 import { useDesk } from '~/components/DeskProvider'
 import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
 import { getAccessToken } from '~/lib/session'
@@ -10,8 +11,9 @@ type ChatTurn = { role: 'user' | 'assistant'; content: string; model?: string }
 const OWNER_SUGGESTIONS = [
   'Summarize my practice this month',
   'Who has overdue work, and what do they owe?',
-  'Use the calm clinic palette on my website',
+  'Change the colours on my website',
   'Add a Services page to my website',
+  'Create an offering for this business',
 ]
 
 const STAFF_SUGGESTIONS = [
@@ -77,15 +79,20 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
   return (
     <div className={compact ? 'nx-ai nx-ai-compact' : 'nx-ai'} aria-busy={busy}>
       <div className="nx-ai-head">
-        <div>
-          <h2 className="nx-panel-title" style={{ margin: 0 }}>
-            Assistant
-          </h2>
-          <p className="nx-panel-muted" style={{ margin: 0 }}>
-            {owner
-              ? 'Ask about your practice, or ask me to change your website draft.'
-              : 'Ask about today’s bookings and the people on this desk.'}
-          </p>
+        <div className="nx-ai-brand">
+          <span className="nx-ai-mark">
+            <DolphinMark size={26} />
+          </span>
+          <div>
+            <h2 className="nx-panel-title" style={{ margin: 0 }}>
+              Assistant
+            </h2>
+            <p className="nx-panel-muted" style={{ margin: 0 }}>
+              {owner
+                ? 'Ask about this business, change the website draft, or create an offering.'
+                : 'Ask about today’s bookings and the people on this desk.'}
+            </p>
+          </div>
         </div>
         <div className="nx-ai-head-meta">
           {lastModel ? <span className="nx-ai-model">{lastModel}</span> : null}

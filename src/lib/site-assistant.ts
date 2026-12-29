@@ -1,12 +1,15 @@
 import {
   FONT_OPTIONS,
+  SECTION_TYPES,
   SITE_COLOR_KEYS,
   SITE_PALETTES,
   defaultPage,
+  defaultSection,
   reindexPages,
   sanitizeSiteConfig,
   uniquePageSlug,
   type Section,
+  type SectionType,
   type SiteColorKey,
   type SiteConfig,
   type SitePopup,
@@ -35,11 +38,25 @@ export interface SiteAssistantEdits {
     title?: string
     heading?: string
     subtitle?: string
+    subheading?: string
+    body?: string
+    description?: string
     textColor?: string
     backgroundColor?: string
     align?: 'left' | 'center'
     fontFamily?: string
+    headingSize?: string
+    height?: string
   }[]
+  addSections?: {
+    page?: string
+    type?: string
+    title?: string
+    heading?: string
+    subtitle?: string
+    body?: string
+  }[]
+  removeSections?: { page?: string; sectionId?: string; type?: string }[]
 }
 
 function hex(value: unknown): string | null {
@@ -67,6 +84,68 @@ function fontValue(value: unknown): string | null {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
+}
+
+function findPage(site: SiteConfig, pageKey: string | null) {
+  const key = pageKey?.toLowerCase()
+  return (
+    site.pages.find((entry) => entry.slug === key || entry.title.toLowerCase() === key) ||
+    site.pages.find((entry) => entry.isHome) ||
+    site.pages[0]
+  )
+}
+
+const SIZES = ['xs', 'sm', 'md', 'lg', 'xl', '2xl'] as const
+const HEIGHTS = ['sm', 'md', 'lg', 'full'] as const
+
+function patchSection(section: Section, edit: Record<string, unknown>): Section {
+  const patched = { ...section } as Section & {
+    title?: string
+    heading?: string
+    subtitle?: string
+    subheading?: string
+    body?: string
+    description?: string
+    height?: string
+    typography?: Section['typography']
+  }
+  const title = shortText(edit.title, 120)
+  if (title && 'title' in patched) patched.title = title
+  const heading = shortText(edit.heading, 120)
+  if (heading && 'heading' in patched) patched.heading = heading
+  const subtitle = shortText(edit.subtitle, 240)
+  if (subtitle && 'subtitle' in patched) patched.subtitle = subtitle
+  const subheading = shortText(edit.subheading, 240)
+  if (subheading && 'subheading' in patched) patched.subheading = subheading
+  const body = shortText(edit.body, 600)
+  if (body && 'body' in patched) patched.body = body
+  const description = shortText(edit.description, 400)
+  if (description && 'description' in patched) patched.description = description
+  const height = shortText(edit.height, 8)
+  if (
+    (height === 'sm' || height === 'md' || height === 'lg' || height === 'full') &&
+    patched.type === 'hero'
+  ) {
+    patched.height = height
+  }
+  const textColor = hex(edit.textColor)
+  const backgroundColor = hex(edit.backgroundColor)
+  const fontFamily = fontValue(edit.fontFamily)
+  const align = edit.align === 'left' || edit.align === 'center' ? edit.align : undefined
+  const headingSize = shortText(edit.headingSize, 4)
+  if (textColor || backgroundColor || fontFamily || align || headingSize) {
+    patched.typography = {
+      ...(patched.typography || {}),
+      ...(textColor ? { textColor } : {}),
+      ...(backgroundColor ? { backgroundColor } : {}),
+      ...(fontFamily ? { family: fontFamily } : {}),
+      ...(align ? { align } : {}),
+      ...(headingSize && SIZES.includes(headingSize as (typeof SIZES)[number])
+        ? { headingSize: headingSize as (typeof SIZES)[number] }
+        : {}),
+    }
+  }
+  return patched
 }
 
 export function siteAssistantSummary(site: SiteConfig): string {
@@ -228,13 +307,40 @@ export function applySiteAssistantEdits(
     notes.push(`Added the page “${page.title}”.`)
   }
 
+  const addSections = Array.isArray(edits.addSections) ? edits.addSections : []
+  for (const item of addSections.slice(0, 5)) {
+    const edit = asRecord(item)
+    const type = shortText(edit.type, 20)
+    if (!type || !SECTION_TYPES.includes(type as SectionType)) {
+      notes.push('That section type is not available.')
+      continue
+    }
+    const page = findPage(next, shortText(edit.page, 80))
+    if (!page) continue
+    let section = defaultSection(type as SectionType)
+    section = patchSection(section, edit)
+    page.sections = [...page.sections, section]
+    notes.push(`Added a ${type} section to ${page.title}.`)
+  }
+
+  const removeSections = Array.isArray(edits.removeSections) ? edits.removeSections : []
+  for (const item of removeSections.slice(0, 5)) {
+    const edit = asRecord(item)
+    const page = findPage(next, shortText(edit.page, 80))
+    if (!page) continue
+    const sectionId = shortText(edit.sectionId, 40)
+    const type = shortText(edit.type, 20)
+    const before = page.sections.length
+    page.sections = page.sections.filter(
+      (entry) => !((sectionId && entry.id === sectionId) || (!sectionId && type && entry.type === type)),
+    )
+    if (page.sections.length < before) notes.push(`Removed a section from ${page.title}.`)
+  }
+
   const sectionEdits = Array.isArray(edits.sections) ? edits.sections : []
   for (const item of sectionEdits.slice(0, 8)) {
     const edit = asRecord(item)
-    const pageKey = shortText(edit.page, 80)?.toLowerCase()
-    const page =
-      next.pages.find((entry) => entry.slug === pageKey || entry.title.toLowerCase() === pageKey) ||
-      next.pages.find((entry) => entry.isHome)
+    const page = findPage(next, shortText(edit.page, 80))
     if (!page) continue
     const sectionId = shortText(edit.sectionId, 40)
     const type = shortText(edit.type, 20)
@@ -245,31 +351,7 @@ export function applySiteAssistantEdits(
       notes.push(`Could not find that section on ${page.title}.`)
       continue
     }
-    const patched = { ...section } as Section & {
-      title?: string
-      heading?: string
-      subtitle?: string
-      typography?: Section['typography']
-    }
-    const title = shortText(edit.title, 120)
-    if (title && 'title' in patched) patched.title = title
-    const heading = shortText(edit.heading, 120)
-    if (heading && 'heading' in patched) patched.heading = heading
-    const subtitle = shortText(edit.subtitle, 240)
-    if (subtitle && 'subtitle' in patched) patched.subtitle = subtitle
-    const textColor = hex(edit.textColor)
-    const backgroundColor = hex(edit.backgroundColor)
-    const fontFamily = fontValue(edit.fontFamily)
-    const align = edit.align === 'left' || edit.align === 'center' ? edit.align : undefined
-    if (textColor || backgroundColor || fontFamily || align) {
-      patched.typography = {
-        ...(patched.typography || {}),
-        ...(textColor ? { textColor } : {}),
-        ...(backgroundColor ? { backgroundColor } : {}),
-        ...(fontFamily ? { family: fontFamily } : {}),
-        ...(align ? { align } : {}),
-      }
-    }
+    const patched = patchSection(section, edit)
     page.sections = page.sections.map((entry) => (entry.id === section.id ? patched : entry))
     notes.push(`Updated a section on ${page.title}.`)
   }

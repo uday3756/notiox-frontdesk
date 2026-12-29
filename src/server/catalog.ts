@@ -1,7 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { env, hasSupabase } from '~/lib/env'
-import { isHttpUrl } from '~/lib/offering-format'
 import { offeringShareUrl } from '~/lib/offerings'
 import type {
   OwnerOffering,
@@ -21,6 +20,7 @@ import {
   upsertGoogleEvent,
 } from '~/server/google-calendar'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
+import { writeOwnerOffering } from '~/server/offering-write'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { sendMailSmtp } from '~/server/smtp'
 
@@ -107,68 +107,7 @@ export const upsertOffering = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
-    const imageUrl = data.imageUrl?.trim()
-    if (imageUrl && !isHttpUrl(imageUrl)) throw new Error('Image must be an http(s) URL')
-    const galleryUrls = data.galleryUrls?.map((u) => u.trim()).filter(Boolean)
-    if (galleryUrls?.some((u) => !isHttpUrl(u))) throw new Error('Images must be http(s) URLs')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
-    const offerings = [...(blob.offerings || [])]
-    const now = new Date().toISOString()
-    const idx = data.id ? offerings.findIndex((o) => o.id === data.id) : -1
-    if (data.id && idx < 0) throw new Error('Offering not found')
-    const prior = idx >= 0 ? offerings[idx]! : null
-
-    const pick = (input: string | undefined, current: string | null | undefined) =>
-      input === undefined ? (current ?? null) : input.trim() || null
-    const mode = data.mode ?? prior?.mode ?? 'onsite'
-    const onlineUrl = pick(data.onlineUrl, prior?.online_url)
-    if (mode === 'online' && (!onlineUrl || !isHttpUrl(onlineUrl))) {
-      throw new Error('Online offerings need a valid online URL (http or https)')
-    }
-    if (onlineUrl && !isHttpUrl(onlineUrl)) throw new Error('Online URL must be an http(s) URL')
-
-    const offeringCode = pick(data.offeringCode, prior?.offering_code)
-    if (
-      offeringCode &&
-      offerings.some(
-        (o) => o.id !== prior?.id && o.offering_code?.toLowerCase() === offeringCode.toLowerCase(),
-      )
-    ) {
-      throw new Error(`Another offering already uses the code “${offeringCode}”`)
-    }
-    const startsOn = pick(data.startsOn, prior?.starts_on)
-    const endsOn = pick(data.endsOn, prior?.ends_on)
-    if (startsOn && endsOn && endsOn < startsOn) throw new Error('End date must be on or after the start date')
-    const term = data.term === undefined ? (prior?.term ?? null) : data.term || null
-
-    const fields = {
-      title: data.title.trim(),
-      description: data.description?.trim() || null,
-      kind: data.kind,
-      image_url: pick(data.imageUrl, prior?.image_url),
-      gallery_urls: galleryUrls ?? prior?.gallery_urls ?? [],
-      is_one_to_one: data.isOneToOne ?? prior?.is_one_to_one ?? false,
-      mode,
-      place: pick(data.place, prior?.place),
-      online_url: onlineUrl,
-      offering_code: offeringCode,
-      starts_on: startsOn,
-      ends_on: endsOn,
-      term,
-      updated_at: now,
-    }
-    let offering: OwnerOffering
-    if (prior) {
-      offering = { ...prior, ...fields }
-      offerings[idx] = offering
-    } else {
-      offering = { id: crypto.randomUUID(), owner_id: ctx.doctor.id, ...fields, created_at: now }
-      offerings.unshift(offering)
-    }
-    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { offerings })
-    return { offering, url: offeringShareUrl(ctx.doctor.id, offering.id) }
+    return writeOwnerOffering(data.accessToken, data)
   })
 
 export const deleteOffering = createServerFn({ method: 'POST' })

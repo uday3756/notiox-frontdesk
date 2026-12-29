@@ -35,19 +35,19 @@ export interface DeskSettings {
 }
 
 export type PaymentChoice = 'card' | 'qr' | 'later' | 'waived'
-/** No payment provider is connected, so nothing here ever means money was received. */
-export type PaymentState = 'card_pending' | 'qr_pending' | 'pay_later' | 'waived'
+export type PaymentState = 'card_pending' | 'qr_pending' | 'pay_later' | 'waived' | 'paid'
+export type BookingStatus = 'confirmed' | 'requested' | 'declined'
 
 export const PAYMENT_CHOICES: { id: PaymentChoice; label: string; hint: string }[] = [
   {
     id: 'card',
     label: 'Card',
-    hint: 'Card charging is not connected. Save the booking and collect the card payment later.',
+    hint: 'Take the card payment now, or say this practice cannot take cards yet.',
   },
   {
     id: 'qr',
     label: 'QR for Apple Pay or wallet',
-    hint: 'A scannable QR is not available yet. Save the booking and take the wallet payment later.',
+    hint: 'Show a QR the client can scan, or say this practice cannot take that payment yet.',
   },
   {
     id: 'later',
@@ -73,6 +73,11 @@ export const PAYMENT_STATE_LABELS: Record<PaymentState, string> = {
   qr_pending: 'QR pending',
   pay_later: 'Pay later',
   waived: 'Waived',
+  paid: 'Paid',
+}
+
+export function paymentDue(state: PaymentState) {
+  return state !== 'waived' && state !== 'paid'
 }
 
 /** Card and QR need something to charge. */
@@ -96,11 +101,19 @@ export interface Booking {
   starts_at: string | null
   client_id: string
   client_name: string
+  client_email?: string | null
   amount: number
   currency: string
   payment_state: PaymentState
+  status?: BookingStatus
+  checkout_session_id?: string | null
+  reminder_sent_at?: string | null
   created_by: { role: DeskRole; name: string }
   created_at: string
+}
+
+export function bookingStatus(booking: Booking): BookingStatus {
+  return booking.status || 'confirmed'
 }
 
 /** A session stays bookable for a day after it starts, for late arrivals. */
@@ -110,7 +123,7 @@ export const SESSION_GRACE_MS = 24 * 60 * 60_000
 export const DESK_HOME = '/book'
 
 const DESK_PATHS = [DESK_HOME, '/bookings', '/clients', '/tasks']
-const PUBLIC_PATHS = ['/login', '/lock', '/o', '/auth']
+const PUBLIC_PATHS = ['/login', '/lock', '/o', '/auth', '/request', '/visit', '/intake', '/pay']
 
 function under(pathname: string, prefixes: string[]) {
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))

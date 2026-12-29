@@ -1,11 +1,12 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { normalizeAudience } from '~/lib/audience'
-import { needsAmount, PAYMENT_STATE, SESSION_GRACE_MS, type Booking } from '~/lib/desk'
+import { bookingStatus, needsAmount, PAYMENT_STATE, SESSION_GRACE_MS, type Booking } from '~/lib/desk'
 import type { OwnerOfferingSession } from '~/lib/types'
 import { requireFeature, resolveDeskFromToken } from '~/server/desk-scope'
 import { mutateWorkspace, splitDoctorNotes, type WorkspaceBlob } from '~/server/fd-store'
 import { loadOwnerClients } from '~/server/owner-scope'
+import { checkoutPaid, checkoutQr, createCheckout, paymentsReady } from '~/server/payments'
 
 const tokenInput = z.object({ accessToken: z.string().min(10) })
 
@@ -38,6 +39,7 @@ export const getBookingDesk = createServerFn({ method: 'POST' })
     const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db)
     return {
       audience: normalizeAudience(blob.audience),
+      paymentReady: paymentsReady(),
       clients: clients.map((c) => ({ id: c.id, name: c.full_name, email: c.email })),
       offerings: (blob.offerings || []).map((o) => ({
         id: o.id,
@@ -64,6 +66,8 @@ export const listBookings = createServerFn({ method: 'POST' })
     return {
       audience: normalizeAudience(blob.audience),
       bookings: [...(blob.bookings || [])].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+      paymentReady: paymentsReady(),
+      remindersEnabled: blob.practice?.remindersEnabled !== false,
     }
   })
 
@@ -115,6 +119,13 @@ export const createBooking = createServerFn({ method: 'POST' })
       if (amount <= 0 && needsAmount(data.payment)) {
         throw new Error('There is nothing to charge. Choose Pay later or Waive payment.')
       }
+      if (needsAmount(data.payment) && !paymentsReady()) {
+        throw new Error(
+          data.payment === 'qr'
+            ? 'This practice cannot take QR payments yet. Choose Pay later or Waive payment.'
+            : 'This practice cannot take card payments yet. Choose Pay later or Waive payment.',
+        )
+      }
 
       const next: Booking = {
         id: crypto.randomUUID(),
@@ -131,14 +142,118 @@ export const createBooking = createServerFn({ method: 'POST' })
           session?.starts_at ?? (data.startsAt ? new Date(data.startsAt).toISOString() : null),
         client_id: client.id,
         client_name: client.full_name || client.email,
+        client_email: client.email || null,
         amount,
         currency: (plan?.price.currency || data.currency || 'INR').toUpperCase(),
         payment_state: PAYMENT_STATE[data.payment],
+        status: 'confirmed',
         created_by: { role: ctx.role, name: ctx.actorName },
         created_at: new Date().toISOString(),
       }
       blob.bookings = [...(blob.bookings || []), next]
       return { result: next, changed: true }
+    })
+
+    if (!needsAmount(data.payment) || booking.payment_state === 'paid') {
+      return { booking }
+    }
+    try {
+      const checkout = await createCheckout(ctx.doctor.id, booking)
+      const saved = await mutateWorkspace<Booking>(ctx.doctor.id, (blob) => {
+        const row = (blob.bookings || []).find((item) => item.id === booking.id)
+        if (!row) return { result: booking, changed: false }
+        row.checkout_session_id = checkout.id
+        return { result: row, changed: true }
+      })
+      const qrDataUrl = data.payment === 'qr' ? await checkoutQr(checkout.url) : undefined
+      return { booking: saved, checkoutUrl: checkout.url, qrDataUrl }
+    } catch (error) {
+      throw new Error(
+        error instanceof Error
+          ? `The booking was saved, but payment could not start: ${error.message}`
+          : 'The booking was saved, but payment could not start.',
+      )
+    }
+  })
+
+export const startBookingPayment = createServerFn({ method: 'POST' })
+  .validator(tokenInput.extend({ bookingId: z.string().min(1), payment: z.enum(['card', 'qr']) }))
+  .handler(async ({ data }) => {
+    const ctx = await deskForBookings(data.accessToken)
+    if (!paymentsReady()) {
+      throw new Error(
+        data.payment === 'qr'
+          ? 'This practice cannot take QR payments yet.'
+          : 'This practice cannot take card payments yet.',
+      )
+    }
+    const booking = await mutateWorkspace<Booking>(ctx.doctor.id, (blob) => {
+      const row = (blob.bookings || []).find((item) => item.id === data.bookingId)
+      if (!row) throw new Error('That booking is gone.')
+      if (bookingStatus(row) !== 'confirmed') throw new Error('Confirm the request before taking payment.')
+      if (row.payment_state === 'paid' || row.payment_state === 'waived') {
+        throw new Error('This booking does not need a payment.')
+      }
+      if (row.amount <= 0) throw new Error('There is nothing to charge.')
+      row.payment_state = data.payment === 'qr' ? 'qr_pending' : 'card_pending'
+      return { result: row, changed: true }
+    })
+    const checkout = await createCheckout(ctx.doctor.id, booking)
+    await mutateWorkspace(ctx.doctor.id, (blob) => {
+      const row = (blob.bookings || []).find((item) => item.id === booking.id)
+      if (!row) return { result: null, changed: false }
+      row.checkout_session_id = checkout.id
+      return { result: null, changed: true }
+    })
+    return {
+      booking,
+      checkoutUrl: checkout.url,
+      qrDataUrl: data.payment === 'qr' ? await checkoutQr(checkout.url) : undefined,
+    }
+  })
+
+export const confirmBookingPayment = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      ownerId: z.string().min(1),
+      bookingId: z.string().min(1),
+      sessionId: z.string().min(1),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const paid = await checkoutPaid(data.sessionId, data.ownerId, data.bookingId)
+    if (!paid) throw new Error('The payment is not complete yet.')
+    const booking = await mutateWorkspace<Booking>(data.ownerId, (blob) => {
+      const row = (blob.bookings || []).find((item) => item.id === data.bookingId)
+      if (!row) throw new Error('That booking is gone.')
+      row.payment_state = 'paid'
+      row.checkout_session_id = data.sessionId
+      return { result: row, changed: true }
+    })
+    return { booking }
+  })
+
+export const decideBookingRequest = createServerFn({ method: 'POST' })
+  .validator(tokenInput.extend({ bookingId: z.string().min(1), decision: z.enum(['confirm', 'decline']) }))
+  .handler(async ({ data }) => {
+    const ctx = await deskForBookings(data.accessToken)
+    const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db)
+    const booking = await mutateWorkspace<Booking>(ctx.doctor.id, (blob) => {
+      const row = (blob.bookings || []).find((item) => item.id === data.bookingId)
+      if (!row) throw new Error('That booking is gone.')
+      if (bookingStatus(row) !== 'requested') throw new Error('That request was already handled.')
+      if (data.decision === 'decline') {
+        row.status = 'declined'
+        return { result: row, changed: true }
+      }
+      const email = (row.client_email || '').trim().toLowerCase()
+      const match = email ? clients.find((client) => client.email.toLowerCase() === email) : undefined
+      if (match) {
+        row.client_id = match.id
+        row.client_name = match.full_name || match.email
+      }
+      row.status = 'confirmed'
+      return { result: row, changed: true }
     })
     return { booking }
   })

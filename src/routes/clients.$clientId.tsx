@@ -8,6 +8,13 @@ import { getAccessToken } from '~/lib/session'
 import { signalLabel } from '~/lib/task-progress'
 import type { AssignmentStatus, WorkSignal } from '~/lib/types'
 import { getClient, updateAssignment } from '~/server/data'
+import { PAYMENT_STATE_LABELS } from '~/lib/desk'
+import {
+  addSessionNote,
+  ensureClientHome,
+  getClientCare,
+  sendIntakeForm,
+} from '~/server/practice'
 
 export const Route = createFileRoute('/clients/$clientId')({
   component: ClientDetailPage,
@@ -22,7 +29,15 @@ function ClientDetailPage() {
   const state = useOwnerQuery(fetchClient, { requireAuth: true })
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<string | null>(null)
-  const { isDesk } = useDesk()
+  const { isDesk, role } = useDesk()
+  const fetchCare = useCallback(
+    (accessToken: string | undefined) => getClientCare({ data: { accessToken: accessToken!, clientId } }),
+    [clientId],
+  )
+  const care = useOwnerQuery(fetchCare, { requireAuth: true })
+  const [note, setNote] = useState('')
+  const [privateNote, setPrivateNote] = useState(false)
+  const [careMsg, setCareMsg] = useState<string | null>(null)
 
   const people = audienceLabels(state.status === 'ready' ? state.data.audience : undefined)
 
@@ -225,6 +240,154 @@ function ClientDetailPage() {
             </tbody>
           </table>
         )}
+      </div>
+
+      <div className="nx-panel nx-animate-in" style={{ marginTop: '1rem' }}>
+        <h2 className="nx-panel-title">Sessions and payment</h2>
+        {care.status !== 'ready' ? (
+          <p className="nx-panel-muted">{care.status === 'error' ? care.message : 'Loading sessions…'}</p>
+        ) : care.data.bookings.length === 0 ? (
+          <p className="nx-panel-muted" style={{ marginBottom: 0 }}>
+            No sessions booked yet.
+          </p>
+        ) : (
+          <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
+            {care.data.bookings.map((booking) => (
+              <li key={booking.id}>
+                {booking.offering_title}
+                {booking.starts_at ? ` · ${new Date(booking.starts_at).toLocaleString()}` : ''}
+                {` · ${PAYMENT_STATE_LABELS[booking.payment_state]}`}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="nx-panel" style={{ marginTop: '1rem' }}>
+        <h2 className="nx-panel-title">Session notes</h2>
+        <p className="nx-panel-muted">
+          {role === 'staff'
+            ? 'Desk notes stay on this record. Private notes are kept by the owner.'
+            : 'Private notes stay with you. Staff at the desk do not see them.'}
+        </p>
+        {care.status === 'ready' && care.data.notes.length === 0 ? (
+          <p className="nx-panel-muted">No session notes yet.</p>
+        ) : null}
+        {care.status === 'ready'
+          ? care.data.notes.map((item) => (
+              <p key={item.id} style={{ marginBottom: '0.65rem' }}>
+                <strong>{item.private ? 'Private' : 'Desk'}</strong>
+                {' · '}
+                {new Date(item.created_at).toLocaleString()}
+                <br />
+                {item.body}
+              </p>
+            ))
+          : null}
+        <label className="nx-label" htmlFor="session-note">
+          Add a note
+        </label>
+        <textarea
+          id="session-note"
+          className="nx-textarea"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+        {role === 'owner' ? (
+          <label style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', margin: '0.6rem 0' }}>
+            <input type="checkbox" checked={privateNote} onChange={(e) => setPrivateNote(e.target.checked)} />
+            Keep this note private
+          </label>
+        ) : null}
+        <button
+          type="button"
+          className="nx-btn nx-btn-primary"
+          disabled={!note.trim()}
+          onClick={async () => {
+            setCareMsg(null)
+            try {
+              const accessToken = (await getAccessToken())!
+              await addSessionNote({
+                data: {
+                  accessToken,
+                  clientId,
+                  body: note,
+                  private: role === 'owner' && privateNote,
+                },
+              })
+              setNote('')
+              setPrivateNote(false)
+              await care.reload()
+            } catch (error) {
+              setCareMsg(error instanceof Error ? error.message : 'Could not save the note.')
+            }
+          }}
+        >
+          Save note
+        </button>
+      </div>
+
+      <div className="nx-panel" style={{ marginTop: '1rem' }}>
+        <h2 className="nx-panel-title">Client page and intake</h2>
+        <p className="nx-panel-muted">
+          The client page shows upcoming sessions, payment still due, receipts, and any open form.
+        </p>
+        {careMsg ? <p className="nx-panel-muted">{careMsg}</p> : null}
+        {care.status === 'ready' && care.data.homeUrl ? (
+          <p>
+            <a href={care.data.homeUrl}>{care.data.homeUrl}</a>
+          </p>
+        ) : null}
+        <div className="nx-page-actions">
+          <button
+            type="button"
+            className="nx-btn nx-btn-ghost"
+            onClick={async () => {
+              setCareMsg(null)
+              try {
+                const accessToken = (await getAccessToken())!
+                const result = await ensureClientHome({ data: { accessToken, clientId } })
+                setCareMsg(result.url)
+                await care.reload()
+              } catch (error) {
+                setCareMsg(error instanceof Error ? error.message : 'Could not open the client page.')
+              }
+            }}
+          >
+            Get client page link
+          </button>
+          <button
+            type="button"
+            className="nx-btn nx-btn-primary"
+            onClick={async () => {
+              setCareMsg(null)
+              try {
+                const accessToken = (await getAccessToken())!
+                const result = await sendIntakeForm({ data: { accessToken, clientId } })
+                setCareMsg(result.message + (result.mailed ? '' : ` ${result.url}`))
+                await care.reload()
+              } catch (error) {
+                setCareMsg(error instanceof Error ? error.message : 'Could not send the form.')
+              }
+            }}
+          >
+            Send intake form
+          </button>
+        </div>
+        {care.status === 'ready'
+          ? care.data.intake.map((form) => (
+              <div key={form.token} style={{ marginTop: '0.75rem' }}>
+                <strong>{form.submitted_at ? 'Intake received' : 'Intake waiting'}</strong>
+                {form.answers
+                  ? form.questions.map((question) => (
+                      <p key={question.id} className="nx-panel-muted" style={{ margin: '0.35rem 0 0' }}>
+                        {question.prompt} {form.answers?.[question.id] || '—'}
+                      </p>
+                    ))
+                  : null}
+              </div>
+            ))
+          : null}
       </div>
     </AppShell>
   )

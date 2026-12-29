@@ -18,6 +18,7 @@ import type {
 } from '~/lib/types'
 import { normalizeAudience } from '~/lib/audience'
 import type { Booking, DeskSettings, DeskStaff } from '~/lib/desk'
+import type { ClientHomeLink, IntakeForm, PracticeSettings, SessionNote } from '~/lib/practice'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 
 const MARKER = '__nxfd__'
@@ -44,6 +45,10 @@ export type WorkspaceBlob = {
   staff?: DeskStaff[]
   desk?: DeskSettings
   bookings?: Booking[]
+  sessionNotes?: SessionNote[]
+  intakeForms?: IntakeForm[]
+  clientHomes?: ClientHomeLink[]
+  practice?: PracticeSettings | null
   /** Changes on every write; `mutateWorkspace` compares it to detect races. */
   fdRev?: string
   bio?: string
@@ -70,6 +75,10 @@ function emptyBlob(): Blob {
     staff: [],
     desk: {},
     bookings: [],
+    sessionNotes: [],
+    intakeForms: [],
+    clientHomes: [],
+    practice: null,
     bio: '',
   }
 }
@@ -241,6 +250,10 @@ export async function loadWorkspace(
       staff: notesBlob.staff || [],
       desk: notesBlob.desk || {},
       bookings: notesBlob.bookings || [],
+      sessionNotes: notesBlob.sessionNotes || [],
+      intakeForms: notesBlob.intakeForms || [],
+      clientHomes: notesBlob.clientHomes || [],
+      practice: notesBlob.practice ?? null,
       fdRev: notesBlob.fdRev,
     },
   }
@@ -309,8 +322,8 @@ export async function saveNotesBlob(
   blob: Blob,
 ) {
   await mutateWorkspace(doctorId, (current) => {
-    const { staff, desk, bookings } = current
-    Object.assign(current, blob, { staff, desk, bookings })
+    const { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice } = current
+    Object.assign(current, blob, { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice })
     return { result: undefined, changed: true, bio }
   })
 }

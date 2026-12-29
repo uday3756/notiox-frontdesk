@@ -2,7 +2,9 @@ import { createFileRoute } from '@tanstack/react-router'
 import { Fragment, useEffect, useState } from 'react'
 import { useGoogleAnalytics } from '~/lib/analytics'
 import { formatPlanPrice } from '~/lib/offering-format'
+import { PublicRequestForm } from '~/components/PublicRequestForm'
 import { getPublicOffering } from '~/server/catalog'
+import { getPublicRequestByOwner } from '~/server/practice'
 
 function formatDay(isoDay: string) {
   const [y, m, d] = isoDay.split('-').map(Number)
@@ -22,6 +24,7 @@ function PublicOfferingPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [message, setMessage] = useState<string | null>(null)
   const [data, setData] = useState<Awaited<ReturnType<typeof getPublicOffering>> | null>(null)
+  const [request, setRequest] = useState<Awaited<ReturnType<typeof getPublicRequestByOwner>> | null>(null)
   useGoogleAnalytics(data?.gaMeasurementId)
 
   useEffect(() => {
@@ -31,6 +34,10 @@ function PublicOfferingPage() {
         if (cancelled) return
         setData(row)
         setStatus('ready')
+        return getPublicRequestByOwner({ data: { ownerId, offeringId } })
+      })
+      .then((row) => {
+        if (!cancelled && row) setRequest(row)
       })
       .catch((err) => {
         if (cancelled) return
@@ -156,6 +163,11 @@ function PublicOfferingPage() {
           </ul>
         </section>
       )}
+      {request ? (
+        <div style={{ marginTop: '1rem' }}>
+          <PublicRequestForm data={request} />
+        </div>
+      ) : null}
     </main>
   )
 }

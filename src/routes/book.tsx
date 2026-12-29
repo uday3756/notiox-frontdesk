@@ -109,6 +109,8 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Booking | null>(null)
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
 
   const set = (patch: Partial<Draft>) => {
     setError(null)
@@ -147,6 +149,11 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
     if (price.amount <= 0 && needsAmount(draft.payment)) {
       return 'This booking has no amount. Use Pay later or Waive payment.'
     }
+    if (needsAmount(draft.payment) && !desk.paymentReady) {
+      return draft.payment === 'qr'
+        ? 'This practice cannot take QR payments yet.'
+        : 'This practice cannot take card payments yet.'
+    }
     return null
   }
 
@@ -163,7 +170,7 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
     setError(null)
     try {
       const accessToken = (await getAccessToken())!
-      const { booking } = await createBooking({
+      const result = await createBooking({
         data: {
           accessToken,
           requestId: draft.requestId,
@@ -177,7 +184,13 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
           payment: draft.payment as PaymentChoice,
         },
       })
-      setDone(booking)
+      if (result.checkoutUrl && draft.payment === 'card') {
+        window.location.assign(result.checkoutUrl)
+        return
+      }
+      setCheckoutUrl(result.checkoutUrl || null)
+      setQrDataUrl(result.qrDataUrl || null)
+      setDone(result.booking)
       window.scrollTo({ top: 0 })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Booking failed')
@@ -222,6 +235,15 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
             </span>
           </dd>
         </dl>
+        {qrDataUrl && checkoutUrl ? (
+          <div style={{ textAlign: 'center', marginBottom: '1rem' }}>
+            <p className="nx-panel-muted">Ask the client to scan this QR to pay.</p>
+            <img src={qrDataUrl} alt="Payment QR" width={220} height={220} />
+            <p>
+              <a href={checkoutUrl}>Open the payment page</a>
+            </p>
+          </div>
+        ) : null}
         <div className="nx-page-actions" style={{ justifyContent: 'center' }}>
           <button
             type="button"
@@ -229,6 +251,8 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
             onClick={() => {
               setDraft(emptyDraft())
               setDone(null)
+              setQrDataUrl(null)
+              setCheckoutUrl(null)
               setStep(0)
             }}
           >
@@ -245,8 +269,8 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
   const total = formatPlanPrice(price)
   const confirmLabel = {
     '': 'Save booking',
-    card: 'Save booking, card pending',
-    qr: 'Save booking, QR pending',
+    card: desk.paymentReady ? 'Save booking and take card payment' : 'Card payment is not available',
+    qr: desk.paymentReady ? 'Save booking and show QR' : 'QR payment is not available',
     later: 'Save booking, pay later',
     waived: `Save booking, waive ${total}`,
   }[draft.payment]
@@ -387,17 +411,29 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
                 <legend className="nx-sr-only">Payment method</legend>
                 {PAYMENT_CHOICES.map((choice) => {
                   const unavailable = price.amount <= 0 && needsAmount(choice.id)
+                  const blocked = needsAmount(choice.id) && !desk.paymentReady
+                  const hint = unavailable
+                    ? 'There is nothing to charge.'
+                    : blocked
+                      ? choice.id === 'qr'
+                        ? 'This practice cannot take QR payments yet.'
+                        : 'This practice cannot take card payments yet.'
+                      : choice.id === 'card'
+                        ? 'The client pays by card on the next screen.'
+                        : choice.id === 'qr'
+                          ? 'A QR opens so the client can pay from their phone.'
+                          : choice.hint
                   return (
                     <label key={choice.id} className="nx-choice">
                       <input
                         type="radio"
                         name="payment"
-                        disabled={unavailable}
+                        disabled={unavailable || blocked}
                         checked={draft.payment === choice.id}
                         onChange={() => set({ payment: choice.id })}
                       />
                       <strong>{choice.label}</strong>
-                      <small>{unavailable ? 'There is nothing to charge.' : choice.hint}</small>
+                      <small>{hint}</small>
                     </label>
                   )
                 })}
@@ -468,7 +504,12 @@ function BookingFlow({ desk, initialClient }: { desk: Desk; initialClient?: stri
               Continue
             </button>
           ) : (
-            <button type="button" className="nx-btn nx-btn-primary" disabled={busy} onClick={confirm}>
+            <button
+              type="button"
+              className="nx-btn nx-btn-primary"
+              disabled={busy || (needsAmount(draft.payment as PaymentChoice) && !desk.paymentReady)}
+              onClick={confirm}
+            >
               {busy ? 'Booking…' : confirmLabel}
             </button>
           )}

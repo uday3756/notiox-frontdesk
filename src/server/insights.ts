@@ -4,12 +4,14 @@ import { practiceDataset } from '~/lib/assistant-context'
 import { normalizeAudience } from '~/lib/audience'
 import { hasSupabase } from '~/lib/env'
 import { applySiteAssistantEdits, siteAssistantSummary } from '~/lib/site-assistant'
-import { sanitizeSiteConfig, type SiteConfig } from '~/lib/site-config'
+import type { SiteConfig } from '~/lib/site-config'
+import { audienceLabels } from '~/lib/audience'
 import { aiConfigured, chatComplete } from '~/server/ai'
 import type { InsightsCatalog, InsightsClient } from '~/lib/insights-stats'
 import { resolveDeskFromToken } from '~/server/desk-scope'
 import { loadWorkspace } from '~/server/fd-store'
-import { getRemoteDraft, putRemoteDraft } from '~/server/notio-teams'
+import { writeOwnerOffering } from '~/server/offering-write'
+import { loadAssistantSite, saveAssistantDraft } from '~/server/assistant-site'
 import {
   createOwnerSupabase,
   insightsFromOwnerData,
@@ -75,20 +77,22 @@ export const getInsights = createServerFn({ method: 'POST' })
     }
   })
 
-const ASSISTANT_PROMPT = `You are the AI assistant inside Front Desk, the console a coach, trainer or clinic owner uses to run their practice.
-Help with anything the owner asks: writing messages, emails and social posts, planning offerings and plans, pricing ideas, session plans, coaching tips, or explaining their numbers.
-You receive the owner's live practice data below: their people by name, offerings, plans, tasks and who still owes them, upcoming calendar and referral codes. It is their own data, so answer questions about specific people, offerings, tasks or dates directly from it.
+const ASSISTANT_PROMPT = `You are the AI assistant inside Front Desk. You serve only the signed-in business named in the business brief. Use that business's own name, people, offerings and website. Do not invent another practice, sample names, or facts that are not in the brief or the practice data.
+Help with anything they ask: writing messages, emails and social posts, planning offerings and plans, pricing ideas, session plans, coaching tips, or explaining their numbers.
+You receive that business's live practice data: their people by name, offerings, plans, tasks and who still owes them, upcoming calendar and referral codes. Answer questions about specific people, offerings, tasks or dates directly from it.
 Only state facts, names, numbers and dates that appear in the data. If something is not there (for example emails, payments or private notes), say so plainly instead of guessing. When drafting a message for a named person, use their name and the work or sessions the data shows for them.
 When asked who is overdue, use only the OVERDUE section. Do not add people whose work is merely due later. An offering has no plan only when its plans column says "no plan attached".
 Reply in plain text. Keep it short and easy to scan: short paragraphs, or lines starting with "- " for lists. No markdown headings, tables or bold.`
 
-const SITE_EDIT_PROMPT = `You can also change the owner's website draft when they ask. Reply with JSON only, no markdown:
-{"reply":"plain text for the owner","edits":null}
-or, when they asked for a website change:
-{"reply":"what you changed","edits":{...}}
+const SITE_EDIT_PROMPT = `You can also change this owner's website draft, and create an offering for this same business, when they ask. Reply with JSON only, no markdown:
+{"reply":"plain text for the owner","edits":null,"createOffering":null}
+or, when they asked for a website change or a new offering:
+{"reply":"what you changed","edits":{...} or null,"createOffering":{...} or null}
 Allowed edit keys only:
-paletteId (warm-paper, calm-clinic, soft-sage, deep-ink), themeId, colors (background, surface, text, muted, primary, primaryText, accent, border as #hex), headingFont, bodyFont, radius, faviconUrl, logoUrl, shareImageUrl, tagline, popup {enabled, title, description, trigger, delaySeconds}, addPages [{title}], sections [{page, sectionId, type, title, heading, subtitle, textColor, backgroundColor, align, fontFamily}].
-Use section ids from the website summary. Colours must be #hex. Do not publish. If the request is not a website change, edits must be null. If a change is not in the allowed keys, say so and leave edits null.`
+paletteId (warm-paper, calm-clinic, soft-sage, deep-ink), themeId, colors (background, surface, text, muted, primary, primaryText, accent, border as #hex), headingFont, bodyFont, radius, faviconUrl, logoUrl, shareImageUrl, tagline, popup {enabled, title, description, trigger, delaySeconds}, addPages [{title}], addSections [{page, type, title, heading, subtitle, body}], removeSections [{page, sectionId, type}], sections [{page, sectionId, type, title, heading, subtitle, subheading, body, description, textColor, backgroundColor, align, fontFamily, headingSize, height}].
+Section types: hero, offerings, category, timeline, cta, columns, imageText, contact. Hero height is sm, md, lg or full. Heading size is xs, sm, md, lg, xl or 2xl.
+createOffering keys: title, description, kind (class, session, meeting, program, other), isOneToOne, mode (onsite or online), place, onlineUrl. Use this business's existing offerings as the guide for kind, place and wording. Do not invent an online URL. If mode is online and no URL was given, leave createOffering null and ask for the URL.
+Use section ids from the website summary. Colours must be #hex. Do not publish. Say what you changed. If the request is not a website or offering change, edits and createOffering must be null. If a website change is not in the allowed keys, say so and leave edits null. If they ask to publish, refuse and tell them to publish from Storefront.`
 
 const chatInput = tokenInput.extend({
   timeZone: z.string().max(64).optional(),
@@ -104,17 +108,61 @@ function plainReply(content: string) {
   return content.replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '').trim()
 }
 
-function parseAssistantJson(content: string): { reply: string; edits: unknown } {
+function parseAssistantJson(content: string): { reply: string; edits: unknown; createOffering: unknown } {
   const trimmed = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')
   const start = trimmed.indexOf('{')
   const end = trimmed.lastIndexOf('}')
-  if (start < 0 || end <= start) return { reply: plainReply(content), edits: null }
+  if (start < 0 || end <= start) return { reply: plainReply(content), edits: null, createOffering: null }
   try {
-    const parsed = JSON.parse(trimmed.slice(start, end + 1)) as { reply?: unknown; edits?: unknown }
+    const parsed = JSON.parse(trimmed.slice(start, end + 1)) as {
+      reply?: unknown
+      edits?: unknown
+      createOffering?: unknown
+    }
     const reply = typeof parsed.reply === 'string' ? plainReply(parsed.reply) : plainReply(content)
-    return { reply, edits: parsed.edits ?? null }
+    return { reply, edits: parsed.edits ?? null, createOffering: parsed.createOffering ?? null }
   } catch {
-    return { reply: plainReply(content), edits: null }
+    return { reply: plainReply(content), edits: null, createOffering: null }
+  }
+}
+
+function businessBrief(input: {
+  businessName: string
+  ownerName: string | null
+  specialty: string | null
+  timezone: string | null
+  audience: string
+  role: string
+}) {
+  return [
+    `Business name: ${input.businessName}`,
+    `Signed-in person: ${input.ownerName || 'the owner'}`,
+    `Role on this desk: ${input.role}`,
+    `Specialty: ${input.specialty || 'not set'}`,
+    `Timezone: ${input.timezone || 'not set'}`,
+    `People are called: ${input.audience}`,
+    'Serve this business only. Use these facts, not a sample practice.',
+  ].join('\n')
+}
+
+function offeringRequest(raw: unknown) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  const title = typeof value.title === 'string' ? value.title.trim() : ''
+  if (!title) return null
+  const kind = value.kind
+  const mode = value.mode === 'online' || value.mode === 'onsite' ? value.mode : undefined
+  return {
+    title: title.slice(0, 120),
+    description: typeof value.description === 'string' ? value.description.trim().slice(0, 2000) : undefined,
+    kind:
+      kind === 'class' || kind === 'session' || kind === 'meeting' || kind === 'program' || kind === 'other'
+        ? kind
+        : undefined,
+    isOneToOne: typeof value.isOneToOne === 'boolean' ? value.isOneToOne : undefined,
+    mode,
+    place: typeof value.place === 'string' ? value.place.trim().slice(0, 200) : undefined,
+    onlineUrl: typeof value.onlineUrl === 'string' ? value.onlineUrl.trim().slice(0, 500) : undefined,
   }
 }
 
@@ -171,26 +219,34 @@ export const askAssistant = createServerFn({ method: 'POST' })
     )
 
     const canEditSite = desk.role === 'owner' && data.allowSiteEdits === true
+    const people = audienceLabels(blob.audience)
     const businessName =
       desk.doctor.clinic_organization?.trim() ||
       desk.doctor.full_name?.trim() ||
-      (desk.doctor.email || '').split('@')[0] ||
-      'My practice'
-    const email = desk.doctor.email || ''
-    const slug = blob.storefront?.ownerSlug || ''
+      desk.owner.brand_name ||
+      'this business'
+    const brief = businessBrief({
+      businessName,
+      ownerName: desk.role === 'owner' ? desk.owner.full_name || desk.doctor.full_name : desk.actorName,
+      specialty: desk.role === 'owner' ? desk.doctor.specialty : null,
+      timezone: desk.doctor.timezone,
+      audience: people.plural,
+      role: desk.role,
+    })
 
     let site: SiteConfig | null = null
-    if (canEditSite && slug) {
-      const opts = siteOptions(slug, businessName, email, desk.doctor.timezone || undefined)
-      if (data.site) site = sanitizeSiteConfig(data.site, opts)
-      else {
-        const remote = await getRemoteDraft(slug).catch(() => null)
-        site = remote ? sanitizeSiteConfig(remote, opts) : null
-      }
+    let slug = ''
+    let siteEmail = desk.doctor.email || ''
+    if (canEditSite) {
+      const loaded = await loadAssistantSite(desk.doctor, blob, data.site)
+      slug = loaded.slug
+      site = loaded.site
+      siteEmail = loaded.email
     }
 
     const messages = [
       { role: 'system' as const, content: ASSISTANT_PROMPT },
+      { role: 'system' as const, content: `Business brief:\n${brief}` },
       { role: 'system' as const, content: `Practice data:\n${dataset}` },
       ...(canEditSite
         ? [
@@ -198,8 +254,8 @@ export const askAssistant = createServerFn({ method: 'POST' })
             {
               role: 'system' as const,
               content: site
-                ? `Website draft:\n${siteAssistantSummary(site)}`
-                : 'No website draft is open yet. If they ask to change the website, tell them to open Storefront once so a draft exists.',
+                ? `Website draft for ${businessName}:\n${siteAssistantSummary(site)}`
+                : `No website draft is loaded for ${businessName}.`,
             },
           ]
         : [
@@ -207,54 +263,105 @@ export const askAssistant = createServerFn({ method: 'POST' })
               role: 'system' as const,
               content:
                 desk.role === 'staff'
-                  ? 'You are helping Front Desk staff. Do not change the website. Do not discuss owner settings.'
+                  ? 'You are helping Front Desk staff for this business. Do not change the website. Do not create offerings. Do not discuss owner settings. If they ask for either, refuse.'
                   : 'Do not change the website in this reply.',
             },
           ]),
       ...data.messages.slice(-12),
     ]
 
+    const lastAsk = data.messages[data.messages.length - 1]?.content || ''
+    const asksToPublish = /\bpublish\b/i.test(lastAsk)
+
     const { content, model } = await chatComplete(messages, {
       temperature: 0.4,
-      maxTokens: canEditSite ? 1600 : 1200,
+      maxTokens: canEditSite ? 1800 : 1200,
       timeoutMs: 30000,
     })
 
-    if (!canEditSite) return { reply: plainReply(content), model }
+    if (!canEditSite) {
+      const reply = plainReply(content)
+      const staffAskedToChange =
+        /\b(change|edit|update|add|create|publish|make|remove)\b/i.test(lastAsk) &&
+        /\b(website|storefront|offering|page|section|site)\b/i.test(lastAsk)
+      if (desk.role === 'staff' && staffAskedToChange) {
+        return {
+          reply: `${reply}\n\nWebsite changes and new offerings are for the owner. I did not change the draft or the live site.`,
+          model,
+        }
+      }
+      return { reply, model }
+    }
+
+    if (asksToPublish) {
+      const parsed = parseAssistantJson(content)
+      return {
+        reply: `${parsed.reply}\n\nI did not publish. The live site stays as it is until you publish from Storefront.`,
+        model,
+      }
+    }
 
     const parsed = parseAssistantJson(content)
-    if (!parsed.edits || !site || !slug) {
-      return { reply: parsed.reply, model, siteNote: undefined as string | undefined }
-    }
-
-    const applied = applySiteAssistantEdits(
-      site,
-      parsed.edits,
-      siteOptions(slug, businessName, email, desk.doctor.timezone || undefined),
-    )
-    if (!applied.notes.length) {
-      return { reply: parsed.reply, model }
-    }
-
-    const liveDraft = Boolean(data.site)
-    if (!liveDraft) {
-      const written = await putRemoteDraft(slug, applied.site)
-      if (!written.ok) {
-        return {
-          reply: parsed.reply,
-          model,
-          siteNote: `I prepared the website change, but the draft was not saved: ${written.error}`,
+    const notes: string[] = []
+    let nextSite = site
+    const offering = offeringRequest(parsed.createOffering)
+    if (offering) {
+      if (offering.mode === 'online' && !offering.onlineUrl) {
+        notes.push('I need the online link before I can create that offering.')
+      } else {
+        const place =
+          offering.place ||
+          (blob.offerings || []).find((item) => item.mode === 'onsite' && item.place)?.place ||
+          undefined
+        try {
+          const created = await writeOwnerOffering(data.accessToken, {
+            title: offering.title,
+            description: offering.description,
+            kind: offering.kind,
+            isOneToOne: offering.isOneToOne,
+            mode: offering.mode,
+            place,
+            onlineUrl: offering.onlineUrl,
+          })
+          notes.push(`Created the offering “${created.offering.title}” for ${businessName}.`)
+        } catch (error) {
+          notes.push(error instanceof Error ? error.message : 'The offering was not created.')
         }
       }
     }
 
+    if (parsed.edits && site && slug) {
+      const applied = applySiteAssistantEdits(
+        site,
+        parsed.edits,
+        siteOptions(slug, businessName, siteEmail, desk.doctor.timezone || undefined),
+      )
+      if (applied.notes.length) {
+        nextSite = applied.site
+        const liveDraft = Boolean(data.site)
+        if (!liveDraft) {
+          const written = await saveAssistantDraft(desk.doctor.id, slug, applied.site)
+          if (!written.ok) {
+            notes.push(`I prepared the website change, but the draft was not saved: ${written.error}`)
+          } else {
+            notes.push(`${applied.notes.join(' ')} Saved to the website draft. Publish from Storefront when it looks right.`)
+          }
+        } else {
+          notes.push(`${applied.notes.join(' ')} This is in the open draft. Save the draft to keep it.`)
+        }
+      }
+    }
+
+    if (!notes.length) {
+      return { reply: parsed.reply, model }
+    }
+
+    const liveDraft = Boolean(data.site)
     return {
       reply: parsed.reply,
       model,
-      site: applied.site,
-      siteSaved: !liveDraft,
-      siteNote: liveDraft
-        ? `${applied.notes.join(' ')} This is in the open draft. Save the draft to keep it.`
-        : `${applied.notes.join(' ')} Saved to the website draft. Publish from Storefront when it looks right.`,
+      site: nextSite && parsed.edits ? nextSite : undefined,
+      siteSaved: Boolean(parsed.edits) && !liveDraft,
+      siteNote: notes.join(' '),
     }
   })
