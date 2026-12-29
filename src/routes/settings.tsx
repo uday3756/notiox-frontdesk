@@ -18,6 +18,7 @@ import {
   updateSettings,
 } from '~/server/data'
 import { disconnectGoogleCalendar, startGoogleCalendar } from '~/server/catalog'
+import { getPracticeSettings, savePracticeSettings } from '~/server/practice'
 
 export const Route = createFileRoute('/settings')({
   component: () => (
@@ -56,6 +57,9 @@ function SettingsPage() {
   const [msg, setMsg] = useState<string | null>(null)
   const [smtpMsg, setSmtpMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [remindersEnabled, setRemindersEnabled] = useState(true)
+  const [intakeText, setIntakeText] = useState('')
+  const [practiceMsg, setPracticeMsg] = useState<string | null>(null)
 
   useEffect(() => {
     if (state.status === 'ready') {
@@ -83,6 +87,16 @@ function SettingsPage() {
       setAudiencePlural(audience?.plural || '')
     }
   }, [state])
+
+  useEffect(() => {
+    if (state.status !== 'ready') return
+    void getAccessToken().then(async (accessToken) => {
+      if (!accessToken) return
+      const practice = await getPracticeSettings({ data: { accessToken } })
+      setRemindersEnabled(practice.remindersEnabled)
+      setIntakeText(practice.intakeQuestions.map((question) => question.prompt).join('\n'))
+    })
+  }, [state.status])
 
   async function onSave(e: React.FormEvent) {
     e.preventDefault()
@@ -686,6 +700,62 @@ function SettingsPage() {
             )}
           </div>
         </div>
+      </section>
+
+      <section className="nx-panel nx-form-grid" style={{ maxWidth: 720, marginBottom: '1rem' }}>
+        <h2 className="nx-panel-title">Visit reminders and intake</h2>
+        <p className="nx-panel-muted" style={{ margin: 0 }}>
+          Reminders are sent from a booking. The intake questions are what a client answers before the first session.
+        </p>
+        <label style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+          <input
+            type="checkbox"
+            checked={remindersEnabled}
+            onChange={(e) => setRemindersEnabled(e.target.checked)}
+          />
+          Send visit reminders
+        </label>
+        <div>
+          <label className="nx-label" htmlFor="intakeQuestions">
+            Intake questions, one per line
+          </label>
+          <textarea
+            id="intakeQuestions"
+            className="nx-textarea"
+            value={intakeText}
+            onChange={(e) => setIntakeText(e.target.value)}
+          />
+        </div>
+        <button
+          type="button"
+          className="nx-btn nx-btn-primary"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            setPracticeMsg(null)
+            try {
+              const accessToken = (await getAccessToken()) || undefined
+              await savePracticeSettings({
+                data: {
+                  accessToken: accessToken!,
+                  remindersEnabled,
+                  intakeQuestions: intakeText
+                    .split('\n')
+                    .map((line) => line.trim())
+                    .filter(Boolean),
+                },
+              })
+              setPracticeMsg('Saved.')
+            } catch (error) {
+              setPracticeMsg(error instanceof Error ? error.message : 'Could not save.')
+            } finally {
+              setBusy(false)
+            }
+          }}
+        >
+          Save reminders and intake
+        </button>
+        {practiceMsg ? <p style={{ margin: 0 }}>{practiceMsg}</p> : null}
       </section>
 
       <section className="nx-panel nx-animate-in-delay" style={{ maxWidth: 720, marginBottom: '1rem' }}>

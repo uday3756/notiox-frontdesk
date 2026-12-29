@@ -6,7 +6,6 @@ import {
   FALLBACK_THEMES,
   isGaMeasurementId,
   mergeFrontdeskOfferings,
-  preferredSlugs,
   sanitizeSiteConfig,
   siteFingerprint,
   type SiteConfig,
@@ -16,19 +15,23 @@ import {
   describeFailure,
   getRemoteDraft,
   getRemotePublished,
-  listRemoteSites,
   listRemoteThemes,
   notioTeamsBaseUrl,
   publicUrl,
   publishRemoteDraft,
-  putRemoteDraft,
   sandboxUrl,
 } from '~/server/notio-teams'
 import { DEFAULT_VIRTUAL_DOMAIN, loadWorkspace, mutateWorkspace } from '~/server/fd-store'
-import type { FrontdeskPlanCatalog } from '~/lib/site-config'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 import type { OwnerStorefrontLink } from '~/lib/types'
 import { STOREFRONT_CNAME_TARGET } from '~/server/storefront-domains'
+import {
+  businessNameFor,
+  persistSlug,
+  planCatalog,
+  resolveOwnerSlug,
+  writeDraft,
+} from '~/server/assistant-site'
 
 const tokenInput = z.object({
   accessToken: z.string().min(10).optional(),
@@ -37,49 +40,6 @@ const tokenInput = z.object({
 const siteInput = tokenInput.extend({
   site: z.unknown().optional(),
 })
-
-/** Plans and their offering links, once the workspace carries them. */
-function planCatalog(blob: object): FrontdeskPlanCatalog {
-  const raw = blob as { plans?: unknown; offeringPlanLinks?: unknown }
-  return {
-    plans: Array.isArray(raw.plans) ? (raw.plans as FrontdeskPlanCatalog['plans']) : [],
-    offeringPlanLinks: Array.isArray(raw.offeringPlanLinks)
-      ? (raw.offeringPlanLinks as FrontdeskPlanCatalog['offeringPlanLinks'])
-      : [],
-  }
-}
-
-function businessNameFor(doctor: {
-  clinic_organization: string | null
-  full_name: string | null
-  email: string
-}) {
-  return (
-    doctor.clinic_organization?.trim() ||
-    doctor.full_name?.trim() ||
-    (doctor.email || '').split('@')[0] ||
-    'My practice'
-  )
-}
-
-/** Slug from the saved workspace, else business name / email, avoiding other sites. */
-async function resolveOwnerSlug(
-  doctorId: string,
-  businessName: string,
-  email: string,
-  saved: string | undefined,
-): Promise<{ slug: string; resolved: boolean }> {
-  if (saved) return { slug: saved, resolved: true }
-  const candidates = preferredSlugs(businessName, email, doctorId)
-  let taken = new Set<string>()
-  try {
-    taken = new Set((await listRemoteSites()).map((site) => site.ownerSlug))
-  } catch {
-    taken = new Set()
-  }
-  const slug = candidates.find((candidate) => !taken.has(candidate)) || candidates[candidates.length - 1]!
-  return { slug, resolved: false }
-}
 
 /** Merges into the stored binding so saved domains and analytics survive. */
 async function patchStorefrontLink(
@@ -109,47 +69,6 @@ function submittedGaId(site: unknown): string {
     throw new Error('Enter a Google Analytics measurement ID that looks like G-XXXXXXXXXX.')
   }
   return id
-}
-
-async function persistSlug(doctorId: string, slug: string) {
-  try {
-    await patchStorefrontLink(doctorId, slug, {})
-    return true
-  } catch {
-    // Service role missing — the slug is still stable within this session because
-    // it is derived from the doctor row; we just re-derive on the next load.
-    return false
-  }
-}
-
-/**
- * Notio Teams stores drafts by committing to git, so two writes racing for the
- * same file (e.g. our auto-sync and the sandbox page's own save) can be rejected
- * with a stale-sha 409. Re-reading the draft and trying once more resolves the
- * common case; the second attempt is skipped if the remote already holds our
- * content.
- */
-async function writeDraft(
-  slug: string,
-  site: SiteConfig,
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  let lastError = ''
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const written = await putRemoteDraft(slug, site)
-    if (written.ok) return { ok: true }
-    lastError = describeFailure(written)
-    const conflict = written.status === 409 || /409|sha|conflict/i.test(lastError)
-    if (!conflict) return { ok: false, error: lastError }
-    const remote = await getRemoteDraft(slug).catch(() => null)
-    if (remote && siteFingerprint(sanitizeSiteConfig(remote, {
-      ownerSlug: slug,
-      businessName: site.business.name,
-      contactEmail: site.business.contactEmail,
-    })) === siteFingerprint(site)) {
-      return { ok: true }
-    }
-  }
-  return { ok: false, error: lastError }
 }
 
 /**

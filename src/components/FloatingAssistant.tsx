@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { AssistantChat } from '~/components/AssistantChat'
+import { DolphinMark } from '~/components/DolphinMark'
 import { useDesk } from '~/components/DeskProvider'
 
 export function FloatingAssistant() {
@@ -23,9 +24,10 @@ export function FloatingAssistant() {
         type="button"
         className="nx-ai-launch"
         aria-expanded={open}
+        aria-label={open ? 'Hide assistant' : 'Assistant'}
         onClick={() => setOpen((value) => !value)}
       >
-        {open ? 'Hide assistant' : 'Assistant'}
+        <DolphinMark size={30} />
       </button>
     </div>
   )

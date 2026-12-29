@@ -29,7 +29,11 @@ import { Route as ClientsIndexRouteImport } from './routes/clients.index'
 import { Route as ClientsClientIdRouteImport } from './routes/clients.$clientId'
 import { Route as EmailIndexRouteImport } from './routes/email.index'
 import { Route as EmailStudioRouteImport } from './routes/email.studio'
+import { Route as IntakeTokenRouteImport } from './routes/intake.$token'
+import { Route as PayReturnRouteImport } from './routes/pay.return'
+import { Route as VisitTokenRouteImport } from './routes/visit.$token'
 import { Route as OOwnerIdOfferingIdRouteImport } from './routes/o.$ownerId.$offeringId'
+import { Route as RequestOwnerSlugOfferingIdRouteImport } from './routes/request.$ownerSlug.$offeringId'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -131,11 +135,32 @@ const EmailStudioRoute = EmailStudioRouteImport.update({
   path: '/studio',
   getParentRoute: () => EmailRoute,
 } as any)
+const IntakeTokenRoute = IntakeTokenRouteImport.update({
+  id: '/intake/$token',
+  path: '/intake/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PayReturnRoute = PayReturnRouteImport.update({
+  id: '/pay/return',
+  path: '/pay/return',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VisitTokenRoute = VisitTokenRouteImport.update({
+  id: '/visit/$token',
+  path: '/visit/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OOwnerIdOfferingIdRoute = OOwnerIdOfferingIdRouteImport.update({
   id: '/o/$ownerId/$offeringId',
   path: '/o/$ownerId/$offeringId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RequestOwnerSlugOfferingIdRoute =
+  RequestOwnerSlugOfferingIdRouteImport.update({
+    id: '/request/$ownerSlug/$offeringId',
+    path: '/request/$ownerSlug/$offeringId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -156,9 +181,13 @@ export interface FileRoutesByFullPath {
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/email/studio': typeof EmailStudioRoute
+  '/intake/$token': typeof IntakeTokenRoute
+  '/pay/return': typeof PayReturnRoute
+  '/visit/$token': typeof VisitTokenRoute
   '/clients/': typeof ClientsIndexRoute
   '/email/': typeof EmailIndexRoute
   '/o/$ownerId/$offeringId': typeof OOwnerIdOfferingIdRoute
+  '/request/$ownerSlug/$offeringId': typeof RequestOwnerSlugOfferingIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -177,9 +206,13 @@ export interface FileRoutesByTo {
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/email/studio': typeof EmailStudioRoute
+  '/intake/$token': typeof IntakeTokenRoute
+  '/pay/return': typeof PayReturnRoute
+  '/visit/$token': typeof VisitTokenRoute
   '/clients': typeof ClientsIndexRoute
   '/email': typeof EmailIndexRoute
   '/o/$ownerId/$offeringId': typeof OOwnerIdOfferingIdRoute
+  '/request/$ownerSlug/$offeringId': typeof RequestOwnerSlugOfferingIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -201,9 +234,13 @@ export interface FileRoutesById {
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/email/studio': typeof EmailStudioRoute
+  '/intake/$token': typeof IntakeTokenRoute
+  '/pay/return': typeof PayReturnRoute
+  '/visit/$token': typeof VisitTokenRoute
   '/clients/': typeof ClientsIndexRoute
   '/email/': typeof EmailIndexRoute
   '/o/$ownerId/$offeringId': typeof OOwnerIdOfferingIdRoute
+  '/request/$ownerSlug/$offeringId': typeof RequestOwnerSlugOfferingIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -226,9 +263,13 @@ export interface FileRouteTypes {
     | '/auth/google-calendar'
     | '/clients/$clientId'
     | '/email/studio'
+    | '/intake/$token'
+    | '/pay/return'
+    | '/visit/$token'
     | '/clients/'
     | '/email/'
     | '/o/$ownerId/$offeringId'
+    | '/request/$ownerSlug/$offeringId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -247,9 +288,13 @@ export interface FileRouteTypes {
     | '/auth/google-calendar'
     | '/clients/$clientId'
     | '/email/studio'
+    | '/intake/$token'
+    | '/pay/return'
+    | '/visit/$token'
     | '/clients'
     | '/email'
     | '/o/$ownerId/$offeringId'
+    | '/request/$ownerSlug/$offeringId'
   id:
     | '__root__'
     | '/'
@@ -270,9 +315,13 @@ export interface FileRouteTypes {
     | '/auth/google-calendar'
     | '/clients/$clientId'
     | '/email/studio'
+    | '/intake/$token'
+    | '/pay/return'
+    | '/visit/$token'
     | '/clients/'
     | '/email/'
     | '/o/$ownerId/$offeringId'
+    | '/request/$ownerSlug/$offeringId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -292,7 +341,11 @@ export interface RootRouteChildren {
   TasksRoute: typeof TasksRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthGoogleCalendarRoute: typeof AuthGoogleCalendarRoute
+  IntakeTokenRoute: typeof IntakeTokenRoute
+  PayReturnRoute: typeof PayReturnRoute
+  VisitTokenRoute: typeof VisitTokenRoute
   OOwnerIdOfferingIdRoute: typeof OOwnerIdOfferingIdRoute
+  RequestOwnerSlugOfferingIdRoute: typeof RequestOwnerSlugOfferingIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -437,11 +490,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EmailStudioRouteImport
       parentRoute: typeof EmailRoute
     }
+    '/intake/$token': {
+      id: '/intake/$token'
+      path: '/intake/$token'
+      fullPath: '/intake/$token'
+      preLoaderRoute: typeof IntakeTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pay/return': {
+      id: '/pay/return'
+      path: '/pay/return'
+      fullPath: '/pay/return'
+      preLoaderRoute: typeof PayReturnRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/visit/$token': {
+      id: '/visit/$token'
+      path: '/visit/$token'
+      fullPath: '/visit/$token'
+      preLoaderRoute: typeof VisitTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/o/$ownerId/$offeringId': {
       id: '/o/$ownerId/$offeringId'
       path: '/o/$ownerId/$offeringId'
       fullPath: '/o/$ownerId/$offeringId'
       preLoaderRoute: typeof OOwnerIdOfferingIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/request/$ownerSlug/$offeringId': {
+      id: '/request/$ownerSlug/$offeringId'
+      path: '/request/$ownerSlug/$offeringId'
+      fullPath: '/request/$ownerSlug/$offeringId'
+      preLoaderRoute: typeof RequestOwnerSlugOfferingIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -489,7 +570,11 @@ const rootRouteChildren: RootRouteChildren = {
   TasksRoute: TasksRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   AuthGoogleCalendarRoute: AuthGoogleCalendarRoute,
+  IntakeTokenRoute: IntakeTokenRoute,
+  PayReturnRoute: PayReturnRoute,
+  VisitTokenRoute: VisitTokenRoute,
   OOwnerIdOfferingIdRoute: OOwnerIdOfferingIdRoute,
+  RequestOwnerSlugOfferingIdRoute: RequestOwnerSlugOfferingIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
