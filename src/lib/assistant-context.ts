@@ -59,7 +59,11 @@ function safeTimeZone(tz: string | undefined) {
  * The owner's own practice as compact text for the assistant. Client names are included so the
  * owner can ask about specific people; emails and private notes are left out.
  */
-export function practiceDataset(data: PracticeData, opts: { now?: Date; timeZone?: string } = {}) {
+export function practiceDataset(
+  data: PracticeData,
+  opts: { now?: Date; timeZone?: string; charLimit?: number } = {},
+) {
+  const limit = opts.charLimit ?? DATASET_CHAR_LIMIT
   const now = opts.now || new Date()
   const tz = safeTimeZone(opts.timeZone)
   const when = (d: Date, allDay: boolean) =>
@@ -270,5 +274,5 @@ export function practiceDataset(data: PracticeData, opts: { now?: Date; timeZone
   )
 
   const text = sections.join('\n\n')
-  return text.length > DATASET_CHAR_LIMIT ? `${text.slice(0, DATASET_CHAR_LIMIT)}\n…(data truncated)` : text
+  return text.length > limit ? `${text.slice(0, limit)}\n…(data truncated)` : text
 }

@@ -52,6 +52,12 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
           </div>
         </div>
         <div className="nx-ai-head-meta">
+          {session.contextStats && session.turns.length > 0 ? (
+            <span className="nx-ai-context" title="How much of this chat is included in the next request">
+              Context: {session.contextStats.inWindow}/{session.contextStats.total}
+              {session.contextStats.summaryIncluded ? ' + summary' : ''}
+            </span>
+          ) : null}
           {lastModel ? <span className="nx-ai-model">{lastModel}</span> : null}
           {session.chats.length > 0 && (
             <button

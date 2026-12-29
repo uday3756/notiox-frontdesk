@@ -5058,6 +5058,11 @@ code {
   gap: 0.5rem;
 }
 
+.nx-ai-context {
+  font-size: 0.72rem;
+  color: var(--nx-muted);
+}
+
 .nx-ai-model {
   font-size: 0.72rem;
   color: var(--nx-muted);

@@ -1,6 +1,12 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { practiceDataset } from '~/lib/assistant-context'
+import { DATASET_CHAR_LIMIT, practiceDataset } from '~/lib/assistant-context'
+import {
+  ASSISTANT_REQUEST_CHAR_BUDGET,
+  buildChatContextWindow,
+  chatTurnBudget,
+  messageChars,
+} from '~/lib/assistant-context-window'
 import { normalizeAudience } from '~/lib/audience'
 import { hasSupabase } from '~/lib/env'
 import { applySiteAssistantEdits, siteAssistantSummary } from '~/lib/site-assistant'
@@ -102,7 +108,7 @@ const chatInput = tokenInput.extend({
   messages: z
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().min(1).max(4000) }))
     .min(1)
-    .max(20),
+    .max(40),
 })
 
 function plainReply(content: string) {
@@ -199,25 +205,22 @@ export const askAssistant = createServerFn({ method: 'POST' })
       plans: blob.plans || [],
       planLinks: blob.offeringPlanLinks || [],
     }
-    const dataset = practiceDataset(
-      {
-        practice: desk.owner.brand_name,
-        ownerName: desk.role === 'owner' ? desk.owner.full_name : desk.actorName,
-        bio: blob.bio,
-        audience: blob.audience,
-        clients: ownerClients,
-        codes,
-        topics: blob.topics,
-        tasks: blob.tasks,
-        assignments: blob.assignments,
-        offerings: catalog.offerings,
-        sessions: catalog.sessions,
-        plans: catalog.plans,
-        planLinks: catalog.planLinks,
-        premiumPurchases: premium.count,
-      },
-      { timeZone: data.timeZone },
-    )
+    const practiceData = {
+      practice: desk.owner.brand_name,
+      ownerName: desk.role === 'owner' ? desk.owner.full_name : desk.actorName,
+      bio: blob.bio,
+      audience: blob.audience,
+      clients: ownerClients,
+      codes,
+      topics: blob.topics,
+      tasks: blob.tasks,
+      assignments: blob.assignments,
+      offerings: catalog.offerings,
+      sessions: catalog.sessions,
+      plans: catalog.plans,
+      planLinks: catalog.planLinks,
+      premiumPurchases: premium.count,
+    }
 
     const canEditSite = desk.role === 'owner' && data.allowSiteEdits === true
     const people = audienceLabels(blob.audience)
@@ -245,7 +248,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
       siteEmail = loaded.email
     }
 
-    const messages = [
+    const buildSystem = (dataset: string) => [
       { role: 'system' as const, content: ASSISTANT_PROMPT },
       { role: 'system' as const, content: `Business brief:\n${brief}` },
       { role: 'system' as const, content: `Practice data:\n${dataset}` },
@@ -268,8 +271,32 @@ export const askAssistant = createServerFn({ method: 'POST' })
                   : 'Do not change the website in this reply.',
             },
           ]),
-      ...data.messages.slice(-12),
     ]
+
+    let datasetLimit = DATASET_CHAR_LIMIT
+    let dataset = practiceDataset(practiceData, { timeZone: data.timeZone, charLimit: datasetLimit })
+    let systemMessages = buildSystem(dataset)
+    let systemChars = messageChars(systemMessages)
+    while (systemChars > ASSISTANT_REQUEST_CHAR_BUDGET - 2_000 && datasetLimit > 4_000) {
+      datasetLimit = Math.floor(datasetLimit * 0.75)
+      dataset = practiceDataset(practiceData, { timeZone: data.timeZone, charLimit: datasetLimit })
+      systemMessages = buildSystem(dataset)
+      systemChars = messageChars(systemMessages)
+    }
+
+    const contextWindow = buildChatContextWindow(
+      data.messages,
+      chatTurnBudget(ASSISTANT_REQUEST_CHAR_BUDGET, systemChars),
+    )
+    const contextMeta = {
+      inWindow: contextWindow.recentTurnCount,
+      summarized: contextWindow.summarizedTurnCount,
+      total: contextWindow.totalTurnCount,
+      summaryIncluded: contextWindow.summaryIncluded,
+    }
+    const withContext = <T extends Record<string, unknown>>(body: T) => ({ ...body, context: contextMeta })
+
+    const messages = [...systemMessages, ...contextWindow.messages]
 
     const lastAsk = data.messages[data.messages.length - 1]?.content || ''
     const asksToPublish = /\bpublish\b/i.test(lastAsk)
@@ -286,20 +313,20 @@ export const askAssistant = createServerFn({ method: 'POST' })
         /\b(change|edit|update|add|create|publish|make|remove)\b/i.test(lastAsk) &&
         /\b(website|storefront|offering|page|section|site)\b/i.test(lastAsk)
       if (desk.role === 'staff' && staffAskedToChange) {
-        return {
+        return withContext({
           reply: `${reply}\n\nWebsite changes and new offerings are for the owner. I did not change the draft or the live site.`,
           model,
-        }
+        })
       }
-      return { reply, model }
+      return withContext({ reply, model })
     }
 
     if (asksToPublish) {
       const parsed = parseAssistantJson(content)
-      return {
+      return withContext({
         reply: `${parsed.reply}\n\nI did not publish. The live site stays as it is until you publish from Storefront.`,
         model,
-      }
+      })
     }
 
     const parsed = parseAssistantJson(content)
@@ -356,16 +383,16 @@ export const askAssistant = createServerFn({ method: 'POST' })
     }
 
     if (!notes.length) {
-      return { reply: parsed.reply, model }
+      return withContext({ reply: parsed.reply, model })
     }
 
     const liveDraft = Boolean(data.site)
-    return {
+    return withContext({
       reply: parsed.reply,
       model,
       site: nextSite && parsed.edits ? nextSite : undefined,
       siteSaved: Boolean(parsed.edits) && !liveDraft,
       siteNote: notes.join(' '),
       createdOffering,
-    }
+    })
   })
