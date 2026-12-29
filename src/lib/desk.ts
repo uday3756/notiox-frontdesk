@@ -3,6 +3,13 @@
 export type DeskRole = 'owner' | 'staff'
 export type DeskMode = 'admin' | 'desk'
 
+/** The Front Desk assistant is owner-admin only. Staff logins cannot see or call it. */
+export function canUseAssistant(role: DeskRole | null | undefined) {
+  return role === 'owner'
+}
+
+export const ASSISTANT_OWNER_ONLY = 'The assistant is only available to the owner admin login.'
+
 export const CODE_LENGTH = 3
 export const CODE_TTL_MINUTES = 10
 export const MAX_CODE_ATTEMPTS = 5

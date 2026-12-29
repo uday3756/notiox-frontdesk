@@ -20,6 +20,8 @@ import {
 } from '../src/lib/assistant-reply.ts'
 import { applySiteAssistantEdits } from '../src/lib/site-assistant.ts'
 import { defaultSiteConfig } from '../src/lib/site-config.ts'
+import { readFileSync } from 'node:fs'
+import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '../src/lib/desk.ts'
 import {
   buildModelChain,
   isGroqChatProvider,
@@ -36,6 +38,23 @@ function check(name, fn) {
     throw e
   }
 }
+
+check('assistant is owner admin only', () => {
+  assert.equal(canUseAssistant('owner'), true)
+  assert.equal(canUseAssistant('staff'), false)
+  assert.equal(canUseAssistant(null), false)
+  assert.match(ASSISTANT_OWNER_ONLY, /owner admin login/)
+})
+
+check('staff assistant API is refused before practice data', () => {
+  const src = readFileSync(new URL('../src/server/insights.ts', import.meta.url), 'utf8')
+  const handler = src.slice(src.indexOf('export const askAssistant'))
+  const refuseAt = handler.indexOf('if (!canUseAssistant(desk.role)) throw new Error(ASSISTANT_OWNER_ONLY)')
+  const loadAt = handler.indexOf('loadWorkspace')
+  assert.ok(refuseAt >= 0, 'askAssistant must refuse non-owner roles')
+  assert.ok(loadAt > refuseAt, 'staff refusal must happen before practice data is loaded')
+  assert.doesNotMatch(handler, /desk\.role === 'staff'/)
+})
 
 check('retryable statuses', () => {
   assert.equal(retryableHttpStatus(429), true)

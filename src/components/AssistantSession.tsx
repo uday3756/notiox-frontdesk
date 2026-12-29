@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { useDesk } from '~/components/DeskProvider'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
+import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { assistantTaskFor } from '~/lib/assistant-task'
 import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
 import { getAccessToken } from '~/lib/session'
@@ -157,6 +158,10 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
 
   const send = useCallback(
     async (history: ChatTurn[]) => {
+      if (!canUseAssistant(desk.role)) {
+        setError(ASSISTANT_OWNER_ONLY)
+        return
+      }
       const owner = desk.role === 'owner'
       const lastAsk = history[history.length - 1]?.content || ''
       const task = assistantTaskFor(lastAsk, owner)
@@ -210,6 +215,10 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
 
   const ask = useCallback(
     (text: string) => {
+      if (!canUseAssistant(desk.role)) {
+        setError(ASSISTANT_OWNER_ONLY)
+        return
+      }
       const q = text.trim()
       if (!q || busy) return
       const history = [...turns, { role: 'user' as const, content: q }]
@@ -217,7 +226,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       setDraft('')
       void send(history)
     },
-    [busy, remember, send, turns],
+    [busy, desk.role, remember, send, turns],
   )
 
   const retry = useCallback(() => {
