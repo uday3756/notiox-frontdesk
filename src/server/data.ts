@@ -13,6 +13,7 @@ import {
   insertTaskWithAssignments,
   insertTopic,
   loadWorkspace,
+  mutateWorkspace,
   newApiKey,
   readDoctorNotes,
   saveAudienceConfig,
@@ -31,6 +32,8 @@ import {
   loadOwnerPremiumPurchases,
   resolveOwnerFromToken,
 } from '~/server/owner-scope'
+import { requireFeature, resolveDeskFromToken } from '~/server/desk-scope'
+import { DEFAULT_IDLE_MINUTES } from '~/lib/desk'
 import { DOCUMENTED_REDIRECT_URIS } from '~/lib/google-redirect'
 import {
   googleCalendarRedirectInfo,
@@ -61,12 +64,14 @@ export const getBootstrap = createServerFn({ method: 'POST' })
     if (!data.accessToken) throw new Error('Sign in required')
     if (!hasSupabase()) throw new Error('Supabase is not configured')
 
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    const ctx = await resolveDeskFromToken(data.accessToken)
+    const { blob } = await loadWorkspace(ctx.db, ctx.doctor.id, ctx.doctor.notes)
     return {
       ...base,
       owner: ctx.owner,
+      role: ctx.role,
+      staffName: ctx.role === 'staff' ? ctx.actorName : null,
+      idleMinutes: splitDoctorNotes(ctx.doctor.notes).blob.desk?.idleMinutes || DEFAULT_IDLE_MINUTES,
       audience: normalizeAudience(blob.audience),
       features: normalizeFrontdeskFeatures(ctx.doctor.frontdesk_features),
       authenticated: true as const,
@@ -123,13 +128,17 @@ export const listClients = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
     if (!hasSupabase()) throw new Error('Supabase is not configured')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
+    const ctx = await resolveDeskFromToken(data.accessToken)
+    requireFeature(ctx, 'clients')
     const [{ blob }, clients] = await Promise.all([
-      loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes),
-      loadOwnerClients(ctx.doctor.id, data.accessToken),
+      loadWorkspace(ctx.db, ctx.doctor.id, ctx.doctor.notes),
+      loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db),
     ])
-    const premium = await loadOwnerPremiumPurchases(ctx.doctor.id, data.accessToken, clients)
+    // Premium purchases are the owner's referral revenue, not front-desk CRM.
+    const premium =
+      ctx.role === 'owner'
+        ? await loadOwnerPremiumPurchases(ctx.doctor.id, data.accessToken, clients)
+        : null
     return {
       clients,
       premium,
@@ -144,11 +153,11 @@ export const getClient = createServerFn({ method: 'POST' })
     if (!data.accessToken) throw new Error('Sign in required')
     if (!hasSupabase()) throw new Error('Supabase is not configured')
 
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken)
+    const ctx = await resolveDeskFromToken(data.accessToken)
+    requireFeature(ctx, 'clients')
+    const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db)
     const client = clients.find((c) => c.id === data.id) ?? null
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    const { blob } = await loadWorkspace(ctx.db, ctx.doctor.id, ctx.doctor.notes)
     const assignments = blob.assignments.filter((a) => a.client_id === data.id)
     const tasks = blob.tasks.filter((t) => assignments.some((a) => a.task_id === t.id))
     const progress = buildProgressBoard({
@@ -227,10 +236,10 @@ export const listTasks = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
     if (!hasSupabase()) throw new Error('Supabase is not configured')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob, source } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+    const ctx = await resolveDeskFromToken(data.accessToken)
+    requireFeature(ctx, 'tasks')
+    const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db)
+    const { blob, source } = await loadWorkspace(ctx.db, ctx.doctor.id, ctx.doctor.notes)
     const offerings = (blob.offerings || []).map((o) => ({
       id: o.id,
       title: o.title,
@@ -272,9 +281,12 @@ export const updateAssignment = createServerFn({ method: 'POST' })
     if (!data.status && data.ownerSignal === undefined && !data.clearOwnerSignal) {
       throw new Error('Nothing to update')
     }
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    return updateAssignmentStatus(db, ctx.doctor.id, ctx.doctor.notes, {
+    const ctx = await resolveDeskFromToken(data.accessToken)
+    requireFeature(ctx, 'tasks')
+    if (ctx.role === 'staff' && (data.ownerSignal !== undefined || data.clearOwnerSignal)) {
+      throw new Error('Only the admin can set the owner note.')
+    }
+    return updateAssignmentStatus(ctx.db, ctx.doctor.id, ctx.doctor.notes, {
       assignmentId: data.assignmentId,
       status: data.status,
       ownerSignal: data.ownerSignal,
@@ -425,26 +437,6 @@ export const updateSettings = createServerFn({ method: 'POST' })
     if (data.specialty !== undefined) patch.specialty = data.specialty
     if (data.country !== undefined) patch.country = data.country
     if (data.timezone !== undefined) patch.timezone = data.timezone
-    if (data.notes !== undefined) {
-      const { blob } = splitDoctorNotes(ctx.doctor.notes)
-      patch.notes = JSON.stringify({
-        bio: data.notes,
-        __nxfd__: {
-          topics: blob.topics,
-          tasks: blob.tasks,
-          assignments: blob.assignments,
-          app: blob.app,
-          smtp: blob.smtp,
-          audience: blob.audience,
-          offerings: blob.offerings,
-          offeringSections: blob.offeringSections,
-          offeringSessions: blob.offeringSessions,
-          googleCalendar: blob.googleCalendar,
-          storefront: blob.storefront,
-        },
-      })
-    }
-
     const admin = getSupabaseAdmin()
     if (!admin) {
       throw new Error(
@@ -458,6 +450,10 @@ export const updateSettings = createServerFn({ method: 'POST' })
       })
       if (pwErr) throw new Error(pwErr.message)
       patch.password_must_change = false
+    }
+
+    if (data.notes !== undefined) {
+      await mutateWorkspace(ctx.doctor.id, () => ({ result: null, changed: true, bio: data.notes }))
     }
 
     if (Object.keys(patch).length) {

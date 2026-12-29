@@ -17,6 +17,7 @@ import type {
   WorkSignal,
 } from '~/lib/types'
 import { normalizeAudience } from '~/lib/audience'
+import type { DeskSettings, DeskStaff } from '~/lib/desk'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 
 const MARKER = '__nxfd__'
@@ -40,6 +41,10 @@ export type WorkspaceBlob = {
   googleCalendar?: GoogleCalendarConnection | null
   /** Notio Teams site binding: which ownerSlug this doctor publishes to. */
   storefront?: OwnerStorefrontLink | null
+  staff?: DeskStaff[]
+  desk?: DeskSettings
+  /** Changes on every write; `mutateWorkspace` compares it to detect races. */
+  fdRev?: string
   bio?: string
 }
 
@@ -61,6 +66,8 @@ function emptyBlob(): Blob {
     topicOfferings: {},
     googleCalendar: null,
     storefront: null,
+    staff: [],
+    desk: {},
     bio: '',
   }
 }
@@ -135,7 +142,7 @@ export function splitDoctorNotes(notes: string | null): { bio: string; blob: Blo
 }
 
 export function joinDoctorNotes(bio: string, blob: Blob): string {
-  return JSON.stringify({ bio, [MARKER]: { ...blob, bio: undefined } })
+  return JSON.stringify({ bio, [MARKER]: { ...blob, bio: undefined, fdRev: crypto.randomUUID() } })
 }
 
 function missingTable(error: { message?: string; code?: string } | null) {
@@ -229,14 +236,68 @@ export async function loadWorkspace(
       topicOfferings: notesBlob.topicOfferings || {},
       googleCalendar: notesBlob.googleCalendar ?? null,
       storefront: notesBlob.storefront ?? null,
+      staff: notesBlob.staff || [],
+      desk: notesBlob.desk || {},
+      fdRev: notesBlob.fdRev,
     },
   }
 }
 
 /**
- * Persist the __nxfd__ workspace blob on doctors.notes.
+ * Compare-and-swap write of the workspace blob. Unlock attempts come from several devices
+ * at once and unlock codes must be consumed exactly once, so a write only lands
+ * if the revision it read is still current; otherwise re-read and re-apply.
+ * `apply` must be safe to run more than once.
+ *
  * Shared NotioX doctors RLS often allows SELECT but not UPDATE for the owner JWT,
- * so we write with the service role after the caller has already authenticated the owner.
+ * so this writes with the service role after the caller has authenticated.
+ */
+export async function mutateWorkspace<T>(
+  doctorId: string,
+  apply: (blob: Blob) => { result: T; changed: boolean; bio?: string },
+): Promise<T> {
+  const admin = getSupabaseAdmin()
+  if (!admin) {
+    throw new Error(
+      'Saving mailbox/settings needs SUPABASE_SERVICE_ROLE_KEY on the server (owner JWT cannot update doctors).',
+    )
+  }
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const { data: row, error } = await admin
+      .from('doctors')
+      .select('notes')
+      .eq('id', doctorId)
+      .maybeSingle()
+    if (error) throw new Error(error.message)
+    if (!row) throw new Error('Could not update doctor profile (no matching row).')
+
+    const notes = (row.notes as string | null) ?? null
+    const { bio, blob } = splitDoctorNotes(notes)
+    const revision = blob.fdRev
+    const outcome = apply(blob)
+    if (!outcome.changed) return outcome.result
+
+    let update = admin
+      .from('doctors')
+      .update({ notes: joinDoctorNotes(outcome.bio ?? bio, blob) })
+      .eq('id', doctorId)
+    if (notes === null) update = update.is('notes', null)
+    else if (revision) update = update.like('notes', `%"fdRev":"${revision}"%`)
+    else update = update.not('notes', 'like', '%"fdRev":"%')
+
+    const { data: written, error: writeError } = await update.select('id')
+    if (writeError) throw new Error(writeError.message)
+    if (written?.length) return outcome.result
+    await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 60))
+  }
+  throw new Error('The desk is busy saving. Try again.')
+}
+
+/**
+ * Persist the workspace for the owner-side editors. Staff, unlock codes and
+ * desk settings are only ever changed through `mutateWorkspace`, so the stored values
+ * win over whatever this request loaded earlier.
  */
 export async function saveNotesBlob(
   _db: SupabaseClient,
@@ -244,19 +305,11 @@ export async function saveNotesBlob(
   bio: string,
   blob: Blob,
 ) {
-  const admin = getSupabaseAdmin()
-  if (!admin) {
-    throw new Error(
-      'Saving mailbox/settings needs SUPABASE_SERVICE_ROLE_KEY on the server (owner JWT cannot update doctors).',
-    )
-  }
-  const { data, error } = await admin
-    .from('doctors')
-    .update({ notes: joinDoctorNotes(bio, blob) })
-    .eq('id', doctorId)
-    .select('id')
-  if (error) throw new Error(error.message)
-  if (!data?.length) throw new Error('Could not update doctor profile (no matching row).')
+  await mutateWorkspace(doctorId, (current) => {
+    const { staff, desk } = current
+    Object.assign(current, blob, { staff, desk })
+    return { result: undefined, changed: true, bio }
+  })
 }
 
 /** Current doctors.notes, for requests that write the blob more than once. */

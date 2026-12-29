@@ -39,6 +39,9 @@ export async function resolveOwnerFromToken(accessToken: string): Promise<OwnerC
   const userClient = createOwnerSupabase(accessToken)
   const { data: userData, error: userErr } = await userClient.auth.getUser(accessToken)
   if (userErr || !userData.user) throw new Error(userErr?.message || 'Invalid session')
+  if (userData.user.app_metadata?.frontdesk_role === 'staff') {
+    throw new Error('Staff logins can only use Front Desk.')
+  }
 
   const { data: doctor, error: docErr } = await userClient
     .from('doctors')
@@ -60,8 +63,9 @@ export async function resolveOwnerFromToken(accessToken: string): Promise<OwnerC
 export async function loadOwnerClients(
   doctorId: string,
   accessToken: string,
+  /** Staff requests pass the service client: RLS only lets the owner read links. */
+  db: SupabaseClient = createOwnerSupabase(accessToken),
 ): Promise<OwnerClient[]> {
-  const db = createOwnerSupabase(accessToken)
   const { data: links, error } = await db
     .from('patient_doctor_links')
     .select('id, patient_id, doctor_id, referral_code, consent_status, created_at, revoked_at')

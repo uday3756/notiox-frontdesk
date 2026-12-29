@@ -40,7 +40,8 @@ export interface Owner {
   brand_logo_url: string | null
   custom_domain: string | null
   custom_domain_verified: boolean
-  settings: Record<string, unknown>
+  // `{}` rather than `unknown`: server functions reject `unknown` as unserializable.
+  settings: Record<string, {} | null>
 }
 
 export interface OwnerClient {
