@@ -134,7 +134,7 @@ function LockPage() {
         )}
 
         <Link to="/login" className="nx-pin-alt">
-          Sign in with password instead
+          Sign in with email and password
         </Link>
       </section>
     </main>

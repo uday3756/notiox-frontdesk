@@ -94,7 +94,7 @@ function ClientDetailPage() {
         <div className="nx-page-actions">
           {isDesk ? (
             <Link to="/book" search={{ client: client.id }} className="nx-btn nx-btn-primary">
-              New booking
+              Book a session
             </Link>
           ) : (
             <Link to="/tasks" className="nx-btn nx-btn-primary">
