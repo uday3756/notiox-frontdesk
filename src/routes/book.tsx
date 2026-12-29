@@ -572,7 +572,7 @@ function ChooseStep({
                 </span>
                 <span className="nx-off-card-body">
                   <span className="nx-off-card-tags">
-                    <span>{formatOf(o)}</span>
+                    <span className="nx-off-tag">{formatOf(o)}</span>
                   </span>
                   <strong className="nx-book-card-title">{o.title}</strong>
                   <span className="nx-off-card-meta">{o.where}</span>
