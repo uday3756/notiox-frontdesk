@@ -5,6 +5,7 @@ import { useDesk } from '~/components/DeskProvider'
 import { FloatingAssistant } from '~/components/FloatingAssistant'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { QuickActions } from '~/components/QuickActions'
+import { canUseAssistant } from '~/lib/desk'
 import type { FrontdeskFeatureKey } from '~/lib/frontdesk-features'
 
 const BASE_TABS = [
@@ -127,7 +128,7 @@ export function AppShell({
 
       {desk.isDesk ? null : <QuickActions />}
 
-      <FloatingAssistant />
+      {canUseAssistant(desk.role) ? <FloatingAssistant /> : null}
 
       <nav className="nx-tabbar" aria-label="Primary">
         {tabs.map((tab) => {

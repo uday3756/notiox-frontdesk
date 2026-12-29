@@ -24,6 +24,7 @@ import type { SiteConfig } from '~/lib/site-config'
 import { audienceLabels } from '~/lib/audience'
 import { aiConfigured, chatComplete } from '~/server/ai'
 import type { InsightsCatalog, InsightsClient } from '~/lib/insights-stats'
+import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { resolveDeskFromToken } from '~/server/desk-scope'
 import { loadWorkspace } from '~/server/fd-store'
 import { writeOwnerOffering } from '~/server/offering-write'
@@ -190,20 +191,11 @@ export const askAssistant = createServerFn({ method: 'POST' })
     if (!hasSupabase()) throw new Error('Supabase is not configured')
 
     const desk = await resolveDeskFromToken(data.accessToken)
+    if (!canUseAssistant(desk.role)) throw new Error(ASSISTANT_OWNER_ONLY)
     const { blob } = await loadWorkspace(desk.db, desk.doctor.id, desk.doctor.notes)
-    const ownerClients = await loadOwnerClients(
-      desk.doctor.id,
-      data.accessToken,
-      desk.role === 'staff' ? desk.db : undefined,
-    )
-    const codes =
-      desk.role === 'staff'
-        ? await loadOwnerCodes(desk.doctor.id, data.accessToken, desk.db)
-        : await loadOwnerCodes(desk.doctor.id, data.accessToken)
-    const premium =
-      desk.role === 'owner'
-        ? await loadOwnerPremiumPurchases(desk.doctor.id, data.accessToken, ownerClients)
-        : { count: 0 }
+    const ownerClients = await loadOwnerClients(desk.doctor.id, data.accessToken)
+    const codes = await loadOwnerCodes(desk.doctor.id, data.accessToken)
+    const premium = await loadOwnerPremiumPurchases(desk.doctor.id, data.accessToken, ownerClients)
     const catalog: InsightsCatalog = {
       offerings: blob.offerings || [],
       sessions: blob.offeringSessions || [],
@@ -212,7 +204,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
     }
     const practiceData = {
       practice: desk.owner.brand_name,
-      ownerName: desk.role === 'owner' ? desk.owner.full_name : desk.actorName,
+      ownerName: desk.owner.full_name,
       bio: blob.bio,
       audience: blob.audience,
       clients: ownerClients,
@@ -236,8 +228,8 @@ export const askAssistant = createServerFn({ method: 'POST' })
       'this business'
     const brief = businessBrief({
       businessName,
-      ownerName: desk.role === 'owner' ? desk.owner.full_name || desk.doctor.full_name : desk.actorName,
-      specialty: desk.role === 'owner' ? desk.doctor.specialty : null,
+      ownerName: desk.owner.full_name || desk.doctor.full_name,
+      specialty: desk.doctor.specialty,
       timezone: desk.doctor.timezone,
       audience: people.plural,
       role: desk.role,
@@ -270,10 +262,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
         : [
             {
               role: 'system' as const,
-              content:
-                desk.role === 'staff'
-                  ? 'You are helping Front Desk staff for this business. Do not change the website. Do not create offerings. Do not discuss owner settings. If they ask for either, refuse.'
-                  : 'Do not change the website in this reply.',
+              content: 'Do not change the website in this reply.',
             },
           ]),
     ]
@@ -329,17 +318,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
     let { content, model } = await chatComplete(messages, completionOpts)
 
     if (!canEditSite) {
-      const reply = plainReply(content)
-      const staffAskedToChange =
-        /\b(change|edit|update|add|create|publish|make|remove)\b/i.test(lastAsk) &&
-        /\b(website|storefront|offering|page|section|site)\b/i.test(lastAsk)
-      if (desk.role === 'staff' && staffAskedToChange) {
-        return withContext({
-          reply: `${reply}\n\nWebsite changes and new offerings are for the owner. I did not change the draft or the live site.`,
-          model,
-        })
-      }
-      return withContext({ reply, model })
+      return withContext({ reply: plainReply(content), model })
     }
 
     if (asksToPublish) {

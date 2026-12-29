@@ -2,11 +2,12 @@ import { AssistantChat } from '~/components/AssistantChat'
 import { useAssistantSession } from '~/components/AssistantSession'
 import { DolphinMark } from '~/components/DolphinMark'
 import { useDesk } from '~/components/DeskProvider'
+import { canUseAssistant } from '~/lib/desk'
 
 export function FloatingAssistant() {
   const desk = useDesk()
   const session = useAssistantSession()
-  if (desk.role !== 'owner' && desk.role !== 'staff') return null
+  if (!canUseAssistant(desk.role)) return null
 
   return (
     <div className="nx-ai-float">

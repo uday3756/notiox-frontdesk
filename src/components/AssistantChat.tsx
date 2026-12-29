@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAssistantSession } from '~/components/AssistantSession'
 import { DolphinMark } from '~/components/DolphinMark'
 import { useDesk } from '~/components/DeskProvider'
+import { canUseAssistant } from '~/lib/desk'
 
 const OWNER_SUGGESTIONS = [
   'Summarize my practice this month',
@@ -11,16 +12,10 @@ const OWNER_SUGGESTIONS = [
   'Create an offering for this business',
 ]
 
-const STAFF_SUGGESTIONS = [
-  'Who is coming in today?',
-  'Write a short reminder for a client',
-  'Which bookings are still unpaid?',
-]
-
 export function AssistantChat({ compact = false }: { compact?: boolean }) {
   const desk = useDesk()
   const session = useAssistantSession()
-  const owner = desk.role === 'owner'
+  const owner = canUseAssistant(desk.role)
   const [copied, setCopied] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -31,7 +26,9 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
   }, [session.turns, session.busy])
 
   const lastModel = [...session.turns].reverse().find((turn) => turn.model)?.model
-  const suggestions = owner ? OWNER_SUGGESTIONS : STAFF_SUGGESTIONS
+  const suggestions = OWNER_SUGGESTIONS
+
+  if (!owner) return null
 
   return (
     <div className={compact ? 'nx-ai nx-ai-compact' : 'nx-ai'} aria-busy={session.busy}>
@@ -45,9 +42,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
               Assistant
             </h2>
             <p className="nx-panel-muted" style={{ margin: 0 }}>
-              {owner
-                ? 'Ask about this business, change pages and sections, or create an offering.'
-                : 'Ask about today’s bookings and the people on this desk.'}
+              Ask about this business, change pages and sections, or create an offering.
             </p>
           </div>
         </div>
@@ -178,9 +173,7 @@ export function AssistantChat({ compact = false }: { compact?: boolean }) {
         </button>
       </form>
       <p className="nx-ai-note">
-        {owner
-          ? 'Website changes stay in the draft until you save or publish. Emails and private notes are never shared.'
-          : 'Answers stay within this Front Desk. Website changes are for the owner.'}
+        Website changes stay in the draft until you save or publish. Emails and private notes are never shared.
       </p>
     </div>
   )
