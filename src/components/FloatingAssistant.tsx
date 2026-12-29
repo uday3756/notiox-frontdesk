@@ -27,7 +27,7 @@ export function FloatingAssistant() {
         aria-label={open ? 'Hide assistant' : 'Assistant'}
         onClick={() => setOpen((value) => !value)}
       >
-        <DolphinMark size={30} />
+        <DolphinMark size={50} />
       </button>
     </div>
   )

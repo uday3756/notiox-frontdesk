@@ -5225,18 +5225,31 @@ code {
   gap: 0.55rem;
 }
 
+.nx-dolphin-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .nx-ai-launch {
-  border: 0;
+  border: 1px solid var(--nx-line);
   border-radius: 999px;
-  width: 3.4rem;
-  height: 3.4rem;
-  padding: 0;
+  width: 3.8rem;
+  height: 3.8rem;
+  padding: 0.28rem;
   display: grid;
   place-items: center;
-  background: var(--nx-accent);
+  overflow: hidden;
+  background: #fff;
   color: #fff;
   cursor: pointer;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16);
+}
+
+.nx-ai-launch .nx-dolphin-mark {
+  width: 3.15rem;
+  height: 3.15rem;
 }
 
 .nx-ai-brand {
@@ -5248,12 +5261,18 @@ code {
 .nx-ai-mark {
   display: grid;
   place-items: center;
-  width: 2.2rem;
-  height: 2.2rem;
+  width: 2.5rem;
+  height: 2.5rem;
   border-radius: 999px;
-  background: var(--nx-accent);
-  color: #fff;
+  overflow: hidden;
+  background: #f4fbff;
+  color: inherit;
   flex: none;
+}
+
+.nx-ai-mark .nx-dolphin-mark {
+  width: 2.15rem;
+  height: 2.15rem;
 }
 
 .nx-ai-panel {
