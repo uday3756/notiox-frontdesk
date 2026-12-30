@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fileToBase64 } from '~/lib/file-base64'
+import { clearOfferingDraft, loadOfferingDraft, saveOfferingDraft } from '~/lib/offering-draft'
 import { formatPlanPrice, isHttpUrl } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
 import type { OfferingKind, OfferingMode, OfferingTerm, OwnerOffering, OwnerPlan } from '~/lib/types'
@@ -60,37 +61,109 @@ export const KIND_LABELS: Record<OfferingKind, string> = {
   other: 'Other',
 }
 
+/** Everything the owner fills in, as kept between closing and reopening the form. */
+type FormValues = {
+  title: string
+  kind: OfferingKind
+  description: string
+  imageUrl: string
+  gallery: string[]
+  oneToOne: boolean
+  mode: OfferingMode
+  place: string
+  onlineUrl: string
+  offeringCode: string
+  term: OfferingTerm | null
+  startsOn: string
+  endsOn: string
+  planIds: string[]
+  planName: string
+  planAmount: string
+}
+
+type FormDraft = FormValues & {
+  step: Step
+  furthest: number
+  planCurrency: string
+  /** Plans attached when the form was opened, to tell the owner's own changes apart. */
+  basePlanIds: string[]
+}
+
+/** Reapplies the draft's plan changes to the plans attached now, so one attached since is kept. */
+function mergePlanIds(draft: FormDraft, attached: string[]): string[] {
+  const kept = attached.filter((id) => draft.planIds.includes(id) || !draft.basePlanIds.includes(id))
+  const added = draft.planIds.filter((id) => !draft.basePlanIds.includes(id) && !kept.includes(id))
+  return [...kept, ...added]
+}
+
+function sameValue(key: keyof FormValues, a: FormValues, b: FormValues): boolean {
+  if (key === 'planIds') return [...a.planIds].sort().join() === [...b.planIds].sort().join()
+  return JSON.stringify(a[key]) === JSON.stringify(b[key])
+}
+
+function savedValues(editing: OwnerOffering | null, planIds: string[]): FormValues {
+  return {
+    title: editing?.title ?? '',
+    kind: editing?.kind ?? 'class',
+    description: editing?.description ?? '',
+    imageUrl: editing?.image_url ?? '',
+    gallery: editing?.gallery_urls ?? [],
+    oneToOne: editing?.is_one_to_one ?? false,
+    mode: editing?.mode ?? 'onsite',
+    place: editing?.place ?? '',
+    onlineUrl: editing?.online_url ?? '',
+    offeringCode: editing?.offering_code ?? '',
+    term: editing?.term ?? null,
+    startsOn: editing?.starts_on ?? '',
+    endsOn: editing?.ends_on ?? '',
+    planIds,
+    planName: '',
+    planAmount: '',
+  }
+}
+
 const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/gif'
 
 export function OfferingCreatePanel(props: {
   editing: OwnerOffering | null
   editingPlanIds: string[]
   plans: OwnerPlan[]
-  onClose: () => void
+  /** Where unsaved typing is kept. */
+  draftKey: string
+  /** `kept` is true when there is unsaved typing to come back to. */
+  onClose: (kept: boolean) => void
+  /** Discards the kept typing and shows a fresh form. */
+  onStartOver: () => void
   onSaved: (offeringId: string, shareUrl: string) => Promise<void>
   onPlansChanged: () => Promise<void>
 }) {
-  const { editing } = props
-  const [step, setStep] = useState<Step>('Images')
-  const [furthest, setFurthest] = useState(editing ? STEPS.length - 1 : 0)
-  const [title, setTitle] = useState(editing?.title ?? '')
-  const [kind, setKind] = useState<OfferingKind>(editing?.kind ?? 'class')
-  const [description, setDescription] = useState(editing?.description ?? '')
-  const [imageUrl, setImageUrl] = useState(editing?.image_url ?? '')
-  const [gallery, setGallery] = useState<string[]>(editing?.gallery_urls ?? [])
-  const [oneToOne, setOneToOne] = useState(editing?.is_one_to_one ?? false)
-  const [mode, setMode] = useState<OfferingMode>(editing?.mode ?? 'onsite')
-  const [place, setPlace] = useState(editing?.place ?? '')
-  const [onlineUrl, setOnlineUrl] = useState(editing?.online_url ?? '')
-  const [offeringCode, setOfferingCode] = useState(editing?.offering_code ?? '')
-  const [term, setTerm] = useState<OfferingTerm | null>(editing?.term ?? null)
-  const [startsOn, setStartsOn] = useState(editing?.starts_on ?? '')
-  const [endsOn, setEndsOn] = useState(editing?.ends_on ?? '')
-  const [planIds, setPlanIds] = useState<string[]>(props.editingPlanIds)
-  const [newPlanOpen, setNewPlanOpen] = useState(props.plans.length === 0)
-  const [planName, setPlanName] = useState('')
-  const [planAmount, setPlanAmount] = useState('')
-  const [planCurrency, setPlanCurrency] = useState(props.plans[0]?.price.currency ?? 'INR')
+  const { editing, draftKey } = props
+  const draftBase = editing?.updated_at ?? ''
+  const [saved] = useState(() => savedValues(editing, props.editingPlanIds))
+  const [draft] = useState(() => loadOfferingDraft<FormDraft>(draftKey, draftBase))
+  const initial = draft ?? saved
+  const [step, setStep] = useState<Step>(draft?.step ?? 'Images')
+  const [furthest, setFurthest] = useState(draft?.furthest ?? (editing ? STEPS.length - 1 : 0))
+  const [title, setTitle] = useState(initial.title)
+  const [kind, setKind] = useState<OfferingKind>(initial.kind)
+  const [description, setDescription] = useState(initial.description)
+  const [imageUrl, setImageUrl] = useState(initial.imageUrl)
+  const [gallery, setGallery] = useState<string[]>(initial.gallery)
+  const [oneToOne, setOneToOne] = useState(initial.oneToOne)
+  const [mode, setMode] = useState<OfferingMode>(initial.mode)
+  const [place, setPlace] = useState(initial.place)
+  const [onlineUrl, setOnlineUrl] = useState(initial.onlineUrl)
+  const [offeringCode, setOfferingCode] = useState(initial.offeringCode)
+  const [term, setTerm] = useState<OfferingTerm | null>(initial.term)
+  const [startsOn, setStartsOn] = useState(initial.startsOn)
+  const [endsOn, setEndsOn] = useState(initial.endsOn)
+  const [planIds, setPlanIds] = useState<string[]>(draft ? mergePlanIds(draft, saved.planIds) : saved.planIds)
+  const [newPlanOpen, setNewPlanOpen] = useState(props.plans.length === 0 || Boolean(initial.planName))
+  const [planName, setPlanName] = useState(initial.planName)
+  const [planAmount, setPlanAmount] = useState(initial.planAmount)
+  const [planCurrency, setPlanCurrency] = useState(
+    draft?.planCurrency ?? props.plans[0]?.price.currency ?? 'INR',
+  )
   const [uploading, setUploading] = useState<'cover' | 'gallery' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -106,6 +179,38 @@ export function OfferingCreatePanel(props: {
   useEffect(() => {
     if (props.plans.length === 0) setNewPlanOpen(true)
   }, [props.plans.length])
+
+  const values: FormValues = {
+    title,
+    kind,
+    description,
+    imageUrl,
+    gallery,
+    oneToOne,
+    mode,
+    place,
+    onlineUrl,
+    offeringCode,
+    term,
+    startsOn,
+    endsOn,
+    planIds,
+    planName,
+    planAmount,
+  }
+  const changed = (Object.keys(saved) as (keyof FormValues)[]).some((key) => !sameValue(key, values, saved))
+  const draftJson = JSON.stringify({
+    ...values,
+    step,
+    furthest,
+    planCurrency,
+    basePlanIds: saved.planIds,
+  } satisfies FormDraft)
+
+  useEffect(() => {
+    if (changed) saveOfferingDraft(draftKey, draftBase, JSON.parse(draftJson) as FormDraft)
+    else clearOfferingDraft(draftKey)
+  }, [changed, draftJson, draftKey, draftBase])
 
   const stepError: Partial<Record<Step, string | null>> = {
     Title: title.trim() ? null : 'Add a title.',
@@ -254,6 +359,7 @@ export function OfferingCreatePanel(props: {
           await unlinkPlanFromOffering({ data: { accessToken, offeringId, planId } })
         }
       }
+      clearOfferingDraft(draftKey)
       await props.onSaved(offeringId, result.url)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
@@ -286,10 +392,27 @@ export function OfferingCreatePanel(props: {
         <h2 className="nx-panel-title" style={{ margin: 0 }}>
           {editing ? `Update “${editing.title}”` : 'New offering'}
         </h2>
-        <button type="button" className="nx-btn nx-btn-ghost" onClick={props.onClose} disabled={busy}>
+        <button type="button" className="nx-btn nx-btn-ghost" onClick={() => props.onClose(changed)} disabled={busy}>
           Close
         </button>
       </div>
+
+      {draft && changed && (
+        <div className="nx-wizard-note nx-wizard-kept" role="status">
+          <span>We kept what you typed last time.</span>
+          <button
+            type="button"
+            className="nx-wizard-edit"
+            disabled={busy}
+            onClick={() => {
+              if (!confirm(editing ? 'Undo your changes to this offering?' : 'Clear everything you typed here?')) return
+              props.onStartOver()
+            }}
+          >
+            Start over
+          </button>
+        </div>
+      )}
 
       <ol className="nx-wizard-steps" aria-label="Steps">
         {STEPS.map((s, i) => {

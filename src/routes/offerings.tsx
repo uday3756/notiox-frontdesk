@@ -6,8 +6,10 @@ import { MoreToggle } from '~/components/MoreToggle'
 import { KIND_LABELS, OfferingCreatePanel, TERM_LABELS } from '~/components/offerings/create-panel'
 import { PlansPanel } from '~/components/offerings/plans-panel'
 import type { OfferingQuickAction } from '~/components/QuickActions'
+import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { audienceLabels } from '~/lib/audience'
+import { clearOfferingDraft, offeringDraftKey } from '~/lib/offering-draft'
 import { formatPlanPrice } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
 import type { OwnerOffering, OwnerPlan } from '~/lib/types'
@@ -66,6 +68,9 @@ function OfferingsPage() {
   const navigate = useNavigate()
 
   const people = audienceLabels(undefined)
+  const features = useFrontdeskFeatures()
+  const userId = features.status === 'ready' ? features.session.userId : ''
+  const draftKeyFor = (offeringId: string | null) => offeringDraftKey(userId, offeringId)
 
   function openPanel(target: 'new' | OwnerOffering) {
     setPanel(target === 'new' ? 'new' : target.id)
@@ -117,7 +122,7 @@ function OfferingsPage() {
   useEffect(() => {
     if (!plansOpen && !detailMore) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       if (plansOpen) setPlansOpen(false)
       else setDetailMore(false)
     }
@@ -208,7 +213,21 @@ function OfferingsPage() {
               editing={editing}
               editingPlanIds={editing ? plansFor(editing.id).map((p) => p.id) : []}
               plans={plans}
-              onClose={() => setPanel(null)}
+              draftKey={draftKeyFor(editing?.id ?? null)}
+              onClose={(kept) => {
+                setPanel(null)
+                if (kept) {
+                  setMsg(
+                    editing
+                      ? `Your changes to “${editing.title}” are kept. Tap Edit to carry on.`
+                      : 'What you typed is kept. Tap New offering to carry on.',
+                  )
+                }
+              }}
+              onStartOver={() => {
+                clearOfferingDraft(draftKeyFor(editing?.id ?? null))
+                setPanelKey((k) => k + 1)
+              }}
               onPlansChanged={state.reload}
               onSaved={async (offeringId, url) => {
                 setPanel(null)
@@ -256,6 +275,7 @@ function OfferingsPage() {
                   await deleteOffering({ data: { accessToken, id: o.id } })
                   if (activeOffering === o.id) setActiveOffering(null)
                   if (panel === o.id) setPanel(null)
+                  clearOfferingDraft(draftKeyFor(o.id))
                 }, 'Delete failed')
               }}
             />
@@ -331,10 +351,16 @@ function OfferingsPage() {
                   <button
                     type="button"
                     className="nx-btn nx-btn-ghost"
-                    onClick={async () => {
-                      const accessToken = (await getAccessToken()) || undefined
-                      await deleteSession({ data: { accessToken, id: s.id } })
-                      await state.reload()
+                    disabled={busy}
+                    aria-label={`Remove session ${s.title}`}
+                    onClick={() => {
+                      const when = new Date(s.starts_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+                      const google = s.google_event_id ? ' It stays in your Google Calendar until you delete it there.' : ''
+                      if (!confirm(`Remove “${s.title}” on ${when}?${google}`)) return
+                      void runDetail(async () => {
+                        const accessToken = (await getAccessToken()) || undefined
+                        await deleteSession({ data: { accessToken, id: s.id } })
+                      }, 'Could not remove the session')
                     }}
                   >
                     Remove
@@ -473,10 +499,21 @@ function OfferingsPage() {
                     <button
                       type="button"
                       className="nx-btn nx-btn-ghost"
-                      onClick={async () => {
-                        const accessToken = (await getAccessToken()) || undefined
-                        await deleteSection({ data: { accessToken, id: s.id } })
-                        await state.reload()
+                      disabled={busy}
+                      aria-label={`Remove section ${s.title}`}
+                      onClick={() => {
+                        const inside = currentSessions.filter((x) => x.section_id === s.id).length
+                        const stays =
+                          inside === 0
+                            ? ''
+                            : inside === 1
+                              ? ' Its session stays, without a section.'
+                              : ` Its ${inside} sessions stay, without a section.`
+                        if (!confirm(`Remove the section “${s.title}”?${stays}`)) return
+                        void runDetail(async () => {
+                          const accessToken = (await getAccessToken()) || undefined
+                          await deleteSection({ data: { accessToken, id: s.id } })
+                        }, 'Could not remove the section')
                       }}
                     >
                       Remove

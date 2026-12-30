@@ -99,6 +99,7 @@ export function QuickActions() {
   const closeTimer = useRef<number | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const pointerType = useRef('mouse')
+  const refocusing = useRef(false)
 
   const ready = features.status === 'ready' || features.status === 'error'
   const actions = ACTIONS.filter((a) => !ready || features.isEnabled(a.feature))
@@ -118,17 +119,21 @@ export function QuickActions() {
     if (!open) return
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        // Handled here, so a panel open behind the menu stays open.
+        e.preventDefault()
         setOpen(false)
+        refocusing.current = true
         rootRef.current?.querySelector<HTMLButtonElement>('.nx-qa-fab')?.focus()
+        refocusing.current = false
       }
     }
     function onDown(e: PointerEvent) {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', onDown)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', onDown)
     }
   }, [open])
@@ -146,9 +151,17 @@ export function QuickActions() {
     <div
       ref={rootRef}
       className={`nx-qa${open ? ' nx-qa-open' : ''}`}
-      onMouseEnter={show}
-      onMouseLeave={hideSoon}
-      onFocus={show}
+      // A tap also fires hover and focus events first. Opening on those would let the
+      // tap's own click close the menu again, so only a real mouse or the keyboard counts.
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') show()
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') hideSoon()
+      }}
+      onFocus={(e) => {
+        if (!refocusing.current && e.target.matches(':focus-visible')) show()
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hideSoon()
       }}
