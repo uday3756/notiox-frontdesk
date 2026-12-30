@@ -1,4 +1,6 @@
 import { bookingStatus, type Booking } from '~/lib/desk'
+import type { MediaPlace, Placed } from '~/lib/media-places'
+import type { UploadedMedia } from '~/lib/media-files'
 import type { SiteConfig } from '~/lib/site-config'
 import type {
   OfferingKind,
@@ -20,6 +22,8 @@ export type OfferingFields = {
   mode?: OfferingMode
   place?: string
   onlineUrl?: string
+  /** Cover photo the owner attached. */
+  imageUrl?: string
 }
 
 /** Website edits as the model wrote them. They are checked each time they are applied. */
@@ -33,6 +37,15 @@ export type AssistantAction =
   | { kind: 'create-offering'; id: string; offering: OfferingFields }
   | { kind: 'remove-offering'; offeringId: string; title: string; detail: string; impact: RemovalImpact }
   | { kind: 'edit-site'; edits: SiteEdits; changes: string[]; words: string[]; colors: string[] }
+  | {
+      kind: 'place-media'
+      media: UploadedMedia
+      /** Where it goes, by id. The owner can choose another on the card. */
+      place: string
+      places: MediaPlace[]
+      why: string
+      alt: string
+    }
   | { kind: 'draft-email'; subject: string; body: string; everyone: boolean; clientIds: string[]; names: string[] }
 
 /** `failed` keeps its button, so the owner can try again. */
@@ -46,6 +59,8 @@ export type ActionCard = {
   status: CardStatus
   note?: string
   link?: AssistantLink
+  /** Where a photo or video went, so it can be moved and what was there put back. */
+  placed?: Placed
 }
 
 export type AssistantReply = {
@@ -236,6 +251,7 @@ const LEAD: Record<AssistantAction['kind'], string> = {
   'create-offering': 'Here is the offering. Check it, then press Create.',
   'remove-offering': 'Is this the one to remove?',
   'edit-site': 'Here is what I would change on your website.',
+  'place-media': 'Here is where I would put it.',
   'draft-email': 'Here is a draft. Nothing is sent until you send it from Email.',
 }
 
@@ -250,6 +266,7 @@ export function actionTitle(action: AssistantAction) {
   if (action.kind === 'create-offering') return `Create “${action.offering.title}”`
   if (action.kind === 'remove-offering') return `Remove “${action.title}”`
   if (action.kind === 'edit-site') return 'Change the website draft'
+  if (action.kind === 'place-media') return `Place your ${action.media.type === 'video' ? 'video' : 'photo'}`
   return `Email draft: ${action.subject}`
 }
 
@@ -263,7 +280,10 @@ const STATUS_WORDS: Record<CardStatus, string> = {
 }
 
 /** What the model is told about earlier cards, so it does not guess whether they happened. */
-export function turnForModel(turn: { content: string; cards?: ActionCard[] }) {
+export function turnForModel(turn: { content: string; cards?: ActionCard[]; files?: UploadedMedia[] }) {
+  if (turn.files?.length) {
+    return `${turn.content.slice(0, 3500)}\n[Attached: ${turn.files.map((f) => `${f.type === 'video' ? 'video' : 'photo'} “${f.name}”`).join(', ')}]`
+  }
   if (!turn.cards?.length) return turn.content
   const cards = turn.cards.map((c) => `[Card: ${actionTitle(c.action)}. Status: ${STATUS_WORDS[c.status]}.]`)
   return `${turn.content.slice(0, 3000)}\n${cards.join('\n')}`

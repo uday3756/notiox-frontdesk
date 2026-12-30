@@ -28,6 +28,7 @@ import {
   type SitePopup,
   type ThemeSummary,
 } from '~/lib/site-config'
+import type { uploadMedia } from '~/lib/media-upload'
 import type { StorefrontDomains } from '~/lib/types'
 import type { Selection } from '~/components/storefront/layer-tree'
 
@@ -52,7 +53,7 @@ export interface SiteSettingsProps {
   onSaveDomains: (patch: { virtualSubdomain?: string; customDomain?: string }) => Promise<void>
   domainsBusy: boolean
   domainsMsg: { kind: 'ok' | 'err'; text: string } | null
-  onUpload: (file: File) => Promise<{ url: string; type: 'image' | 'video' }>
+  onUpload: typeof uploadMedia
   onSelect: (selection: Selection) => void
   onSyncOfferings: () => Promise<void>
   frontdeskOfferingCount: number

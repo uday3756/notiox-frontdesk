@@ -1,4 +1,6 @@
 import { useId, useState } from 'react'
+import { IMAGE_HINT, IMAGE_PICK, MEDIA_HINT, MEDIA_PICK } from '~/lib/media-files'
+import { progressWords, type UploadProgress, type uploadMedia } from '~/lib/media-upload'
 import type { LinkTarget, Page, SiteOffering } from '~/lib/site-config'
 
 /* ------------------------------------------------------------------ */
@@ -161,11 +163,12 @@ export function MediaField({
   label: string
   media: { type: 'image' | 'video'; url: string; alt: string; posterUrl?: string } | undefined
   onChange: (media: { type: 'image' | 'video'; url: string; alt: string; posterUrl?: string } | undefined) => void
-  onUpload: (file: File) => Promise<{ url: string; type: 'image' | 'video' }>
+  onUpload: typeof uploadMedia
   imagesOnly?: boolean
 }) {
   const id = useId()
   const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<UploadProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   async function pick(file: File | null) {
@@ -173,10 +176,9 @@ export function MediaField({
     setBusy(true)
     setError(null)
     try {
-      const uploaded = await onUpload(file)
-      if (imagesOnly && uploaded.type !== 'image') throw new Error('Upload an image.')
+      const uploaded = await onUpload(file, { imagesOnly, onProgress: setProgress })
       onChange({
-        type: imagesOnly ? 'image' : uploaded.type,
+        type: uploaded.type,
         url: uploaded.url,
         alt: media?.alt || '',
       })
@@ -184,8 +186,11 @@ export function MediaField({
       setError(e instanceof Error ? e.message : 'Upload failed')
     } finally {
       setBusy(false)
+      setProgress(null)
     }
   }
+
+  const working = progress ? progressWords(progress) : 'Working…'
 
   return (
     <div className="nx-store-media">
@@ -199,11 +204,11 @@ export function MediaField({
           )}
           <div className="nx-store-media-actions">
             <label className="nx-btn nx-btn-ghost nx-store-file">
-              {busy ? 'Uploading…' : 'Replace'}
+              {busy ? working : 'Replace'}
               <input
                 id={id}
                 type="file"
-                accept={imagesOnly ? 'image/*' : 'image/*,video/mp4,video/webm'}
+                accept={imagesOnly ? IMAGE_PICK : MEDIA_PICK}
                 disabled={busy}
                 onChange={(e) => void pick(e.target.files?.[0] ?? null)}
               />
@@ -219,15 +224,13 @@ export function MediaField({
         </div>
       ) : (
         <label className="nx-store-drop">
-          <span>{busy ? 'Uploading…' : imagesOnly ? 'Upload an image' : 'Upload an image or video'}</span>
+          <span>{busy ? working : imagesOnly ? 'Upload an image' : 'Upload an image or video'}</span>
           <span className="nx-store-hint">
-            {imagesOnly
-              ? 'JPG, PNG, WebP, AVIF or GIF · up to 12 MB'
-              : 'JPG, PNG, WebP, AVIF, GIF, MP4 or WebM · up to 12 MB'}
+            {imagesOnly ? IMAGE_HINT : MEDIA_HINT}
           </span>
           <input
             type="file"
-            accept={imagesOnly ? 'image/*' : 'image/*,video/mp4,video/webm'}
+            accept={imagesOnly ? IMAGE_PICK : MEDIA_PICK}
             disabled={busy}
             onChange={(e) => void pick(e.target.files?.[0] ?? null)}
           />

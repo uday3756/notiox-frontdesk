@@ -43,6 +43,8 @@ export type AssistantPayload = {
   removeOfferings: unknown
   email: unknown
   choices: string[]
+  /** Place ids for attached files, in order. */
+  places: string[]
 }
 
 /** Up to four short answers for the owner to tap. */
@@ -174,6 +176,7 @@ export function parseAssistantPayload(content: string): AssistantPayload {
       removeOfferings: null,
       email: null,
       choices: [],
+      places: [],
     }
   }
   const record = asRecord(best.value)
@@ -185,6 +188,7 @@ export function parseAssistantPayload(content: string): AssistantPayload {
     removeOfferings: record.removeOfferings ?? null,
     email: record.email ?? null,
     choices: choiceList(record.choices),
+    places: (Array.isArray(record.places) ? record.places : [record.places]).map((p) => (typeof p === 'string' ? p : '')),
   }
 }
 

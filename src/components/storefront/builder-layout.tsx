@@ -17,8 +17,7 @@ import {
   type SiteConfig,
   type ThemeSummary,
 } from '~/lib/site-config'
-import { getAccessToken } from '~/lib/session'
-import { uploadStorefrontMedia } from '~/server/storefront-media'
+import { uploadMedia } from '~/lib/media-upload'
 import type { StorefrontDomains } from '~/lib/types'
 
 export interface PageUrls {
@@ -124,20 +123,6 @@ export function StorefrontBuilder(props: BuilderProps) {
   }, [props.domains])
 
   const activePage = ordered.find((p) => p.slug === activePageSlug) ?? ordered[0]!
-
-  const upload = useCallback(async (file: File) => {
-    const accessToken = (await getAccessToken()) || undefined
-    const data = await fileToBase64(file)
-    const result = await uploadStorefrontMedia({
-      data: {
-        accessToken,
-        filename: file.name,
-        contentType: file.type || 'application/octet-stream',
-        data,
-      },
-    })
-    return { url: result.url, type: result.type }
-  }, [])
 
   const patchPages = useCallback(
     (next: Page[]) => setSite((current) => ({ ...current, pages: reindexPages(next) })),
@@ -478,7 +463,7 @@ export function StorefrontBuilder(props: BuilderProps) {
               onSaveDomains={saveDomains}
               domainsBusy={props.domainsBusy}
               domainsMsg={props.domainsMsg}
-              onUpload={upload}
+              onUpload={uploadMedia}
               onSelect={(next) => {
                 setSettingsOpen(false)
                 setSelection(next)
@@ -494,7 +479,7 @@ export function StorefrontBuilder(props: BuilderProps) {
               pages={ordered}
               selection={selection}
               setSite={setSite}
-              onUpload={upload}
+              onUpload={uploadMedia}
               onSelectionChange={setSelection}
             />
           )}
@@ -515,15 +500,4 @@ function isPageLive(page: Page, pageUrls: PageUrls[], publishedAt: string | null
   const match = pageUrls.find((entry) => entry.slug === page.slug)
   if (!match) return null
   return match.publicUrl.replace(/^https?:\/\//, '')
-}
-
-async function fileToBase64(file: File): Promise<string> {
-  const buffer = await file.arrayBuffer()
-  const bytes = new Uint8Array(buffer)
-  let binary = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(binary)
 }

@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useAssistantSession } from '~/components/AssistantSession'
+import type { UploadedMedia } from '~/lib/media-files'
 import { actionTitle, removalLines, type ActionCard, type AssistantLink } from '~/lib/assistant-actions'
 
 const KIND: Record<string, string> = {
@@ -18,12 +19,58 @@ export function AssistantLinkButton({ link, onOpen }: { link: AssistantLink; onO
   )
 }
 
+/** Small picture of a sent file. A video shows its first moment. */
+export function FileThumb({ media }: { media: Pick<UploadedMedia, 'type' | 'url' | 'name'> }) {
+  return media.type === 'video' ? (
+    <video className="nx-ai-thumb" src={`${media.url}#t=0.1`} muted playsInline preload="metadata" aria-label={`Video: ${media.name}`} />
+  ) : (
+    <img className="nx-ai-thumb" src={media.url} alt={`Photo: ${media.name}`} />
+  )
+}
+
+function PlaceDetails({ card }: { card: ActionCard }) {
+  const session = useAssistantSession()
+  const { action } = card
+  if (action.kind !== 'place-media') return null
+  const place = action.places.find((p) => p.id === action.place)
+  const busy = card.status === 'running'
+  const said = [
+    action.why,
+    place?.has && card.placed?.place !== action.place ? `It replaces the ${place.has} that is there now.` : '',
+    action.place.startsWith('new:') ? 'The section starts with your business name as its heading. You can change it in Website.' : '',
+  ].filter(Boolean)
+  return (
+    <>
+      <FileThumb media={action.media} />
+      <label className="nx-ai-field">
+        <span>Where it goes</span>
+        <select value={action.place} disabled={busy} onChange={(e) => session.adjust(card, { place: e.target.value })}>
+          {action.places.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {said.length ? <p className="nx-ai-card-small">{said.join(' ')}</p> : null}
+      {action.place === 'logo' || action.place.startsWith('offering:') ? null : (
+        <label className="nx-ai-field">
+          <span>What does it show? For people who cannot see it (optional)</span>
+          <input value={action.alt} maxLength={200} disabled={busy} onChange={(e) => session.adjust(card, { alt: e.target.value })} />
+        </label>
+      )}
+    </>
+  )
+}
+
 function Details({ card }: { card: ActionCard }) {
   const { action } = card
+  if (action.kind === 'place-media') return <PlaceDetails card={card} />
   if (action.kind === 'create-offering') {
     const o = action.offering
     return (
       <>
+        {o.imageUrl ? <FileThumb media={{ type: 'image', url: o.imageUrl, name: 'cover' }} /> : null}
         {o.description ? <p>{o.description}</p> : null}
         <p className="nx-ai-card-small">
           {[KIND[o.kind || 'class'], o.isOneToOne ? 'One to one' : 'Group', o.mode === 'online' ? o.onlineUrl : o.place || 'In person'].join(' · ')}
@@ -83,6 +130,7 @@ const YES = {
   'create-offering': 'Create',
   'remove-offering': 'Remove',
   'edit-site': 'Put it in my draft',
+  'place-media': 'Put it there',
   'draft-email': 'Open in Email',
 } as const
 
@@ -90,6 +138,7 @@ const BUSY = {
   'create-offering': 'Creating…',
   'remove-offering': 'Removing…',
   'edit-site': 'Changing your draft…',
+  'place-media': 'Putting it there…',
   'draft-email': 'Opening…',
 } as const
 
@@ -138,12 +187,17 @@ export function AssistantCard({ card, onOpen }: { card: ActionCard; onOpen: () =
             </button>
           ) : null}
           <button type="button" className="nx-btn nx-btn-ghost" disabled={running} onClick={() => session.decline(card)}>
-            Not now
+            {card.placed ? 'Leave it there' : 'Not now'}
           </button>
         </div>
-      ) : card.link ? (
+      ) : card.link || (status === 'done' && card.placed) ? (
         <div className="nx-ai-card-row">
-          <AssistantLinkButton link={card.link} onOpen={onOpen} />
+          {card.link ? <AssistantLinkButton link={card.link} onOpen={onOpen} /> : null}
+          {status === 'done' && card.placed ? (
+            <button type="button" className="nx-btn nx-btn-ghost" onClick={() => session.moveIt(card)}>
+              Move it
+            </button>
+          ) : null}
         </div>
       ) : null}
     </article>

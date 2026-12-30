@@ -216,6 +216,8 @@ export async function startPretendSupabase(sqlFiles: string[], opts: { port?: nu
     )).rows
   }
 
+  const storage = { asked: [] as string[], bucket: null as Record<string, unknown> | null }
+
   const server = http.createServer(async (req, res) => {
     const reply = (status: number, body: unknown) => {
       res.writeHead(status, {
@@ -236,6 +238,17 @@ export async function startPretendSupabase(sqlFiles: string[], opts: { port?: nu
       if (url.pathname.startsWith('/auth/v1')) {
         const answer = await auth(url.pathname.slice(8), req.method!, url.searchParams, body, bearer)
         return reply(answer === null ? 204 : 200, answer)
+      }
+      if (url.pathname.startsWith('/storage/v1/')) {
+        const path = url.pathname.slice(12)
+        storage.asked.push(`${req.method} ${path}`)
+        if (path === 'bucket' && req.method === 'GET') return reply(200, storage.bucket ? [storage.bucket] : [])
+        if (path.startsWith('bucket')) {
+          storage.bucket = { ...storage.bucket, name: 'storefront-media', ...(body as object) }
+          return reply(200, { name: 'storefront-media' })
+        }
+        if (path.startsWith('object/upload/sign/')) return reply(200, { url: `/${path}?token=t` })
+        return reply(200, [])
       }
       const [, fn] = url.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/) ?? []
       if (fn) return reply(200, await asCaller(bearer, (tx) => callFunction(tx, fn, body)))
@@ -265,6 +278,7 @@ export async function startPretendSupabase(sqlFiles: string[], opts: { port?: nu
     serviceKey: makeKey({ role: 'service_role' }),
     db,
     authChanges,
+    storage,
     addUser: async (user: { email: string; password?: string; app?: Record<string, unknown> }) =>
       (await db.query<{ id: string }>(
         'insert into auth.users (email, password, raw_app_meta_data) values ($1, $2, $3::jsonb) returning id',

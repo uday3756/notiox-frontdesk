@@ -1,46 +1,21 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
-import { hasSupabase } from '~/lib/env'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { env, hasSupabase } from '~/lib/env'
+import { MAX_STORED_BYTES, STORED_TYPES, niceSize, type StoredType } from '~/lib/media-files'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
+import { STOREFRONT_BUCKET } from '~/server/media-bucket'
 import { resolveOwnerFromToken } from '~/server/owner-scope'
 import { notioTeamsBaseUrl } from '~/server/notio-teams'
 
-/**
- * Storefront media lives in a public Supabase Storage bucket and is addressed by
- * absolute URL, because the Notio Teams renderer runs on a different origin and
- * only stores the resulting string.
- */
-export const STOREFRONT_BUCKET = 'storefront-media'
-
-const MAX_BYTES = 12 * 1024 * 1024
-const ALLOWED = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/avif',
-  'image/gif',
-  'video/mp4',
-  'video/webm',
-])
-
-const uploadInput = z.object({
-  accessToken: z.string().min(10).optional(),
-  filename: z.string().min(1).max(200),
-  contentType: z.string().min(3).max(120),
-  /** base64 (no data: prefix). Kept as a string so it survives the RPC boundary. */
-  data: z.string().min(1),
-})
-
-function extensionFor(filename: string, contentType: string) {
-  const fromName = filename.toLowerCase().match(/\.([a-z0-9]{2,5})$/)
-  if (fromName) return fromName[1]!
-  if (contentType.includes('png')) return 'png'
-  if (contentType.includes('webp')) return 'webp'
-  if (contentType.includes('avif')) return 'avif'
-  if (contentType.includes('gif')) return 'gif'
-  if (contentType.includes('webm')) return 'webm'
-  if (contentType.includes('mp4')) return 'mp4'
-  return 'jpg'
+const EXTENSION: Record<StoredType, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
 }
 
 function safeName(filename: string) {
@@ -52,74 +27,70 @@ function safeName(filename: string) {
     .slice(0, 48) || 'file'
 }
 
-/** Creates the public bucket on first use; harmless when it already exists. */
-async function ensureBucket(): Promise<string | null> {
-  const admin = getSupabaseAdmin()
-  if (!admin) return 'Media upload needs SUPABASE_SERVICE_ROLE_KEY on the server.'
+/** Creates the public bucket on first use, and makes room for phone videos in an older one. */
+async function openBucket(admin: SupabaseClient): Promise<number> {
+  const settings = { public: true, fileSizeLimit: MAX_STORED_BYTES, allowedMimeTypes: [...STORED_TYPES] }
   const { data: buckets, error: listErr } = await admin.storage.listBuckets()
-  if (listErr) return `Could not list storage buckets: ${listErr.message}`
-  if (buckets?.some((b) => b.name === STOREFRONT_BUCKET)) return null
-  const { error } = await admin.storage.createBucket(STOREFRONT_BUCKET, {
-    public: true,
-    fileSizeLimit: MAX_BYTES,
-    allowedMimeTypes: [...ALLOWED],
-  })
-  // A concurrent request may have created it already.
-  if (error && !/already exists|duplicate/i.test(error.message)) {
-    return `Could not create the media bucket: ${error.message}`
+  if (listErr) throw new Error(`Could not open your media storage: ${listErr.message}`)
+  const bucket = buckets.find((b) => b.name === STOREFRONT_BUCKET)
+  if (!bucket) {
+    const { error } = await admin.storage.createBucket(STOREFRONT_BUCKET, settings)
+    // A concurrent request may have created it already.
+    if (error && !/already exists|duplicate/i.test(error.message)) {
+      throw new Error(`Could not open your media storage: ${error.message}`)
+    }
+    return MAX_STORED_BYTES
   }
-  return null
+  const limit = bucket.file_size_limit
+  if (!limit || limit >= MAX_STORED_BYTES) return limit || MAX_STORED_BYTES
+  const { error } = await admin.storage.updateBucket(STOREFRONT_BUCKET, settings)
+  if (error) console.error('[storefront-media] could not raise the size limit:', error.message)
+  return error ? limit : MAX_STORED_BYTES
 }
 
-export const uploadStorefrontMedia = createServerFn({ method: 'POST' })
-  .validator(uploadInput)
+/** A one-time address the browser sends the file to. The file itself never passes through here. */
+export const startMediaUpload = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      accessToken: z.string().min(10).optional(),
+      filename: z.string().min(1).max(200),
+      contentType: z.enum(STORED_TYPES),
+      bytes: z.number().int().positive(),
+    }),
+  )
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
     if (!hasSupabase()) throw new Error('Supabase is not configured')
-
     const ctx = await resolveOwnerFromToken(data.accessToken)
+    const admin = getSupabaseAdmin()
+    const apikey = env.supabaseAnonKey()
+    if (!admin || !apikey) throw new Error('Media upload needs SUPABASE_SERVICE_ROLE_KEY on the server.')
 
-    const contentType = data.contentType.split(';')[0]!.trim().toLowerCase()
-    if (!ALLOWED.has(contentType)) {
-      throw new Error(
-        `Unsupported file type “${contentType}”. Use JPG, PNG, WebP, AVIF, GIF, MP4 or WebM.`,
-      )
+    const limit = await openBucket(admin)
+    if (data.bytes > limit) {
+      throw new Error(`That file is ${niceSize(data.bytes)}. Your storage takes files up to ${niceSize(limit)}.`)
     }
-
-    let bytes: Buffer
-    try {
-      bytes = Buffer.from(data.data, 'base64')
-    } catch {
-      throw new Error('Could not read the upload.')
-    }
-    if (!bytes.length) throw new Error('The file is empty.')
-    if (bytes.length > MAX_BYTES) {
-      throw new Error(`That file is ${(bytes.length / 1048576).toFixed(1)} MB — the limit is 12 MB.`)
-    }
-
-    const bucketError = await ensureBucket()
-    if (bucketError) throw new Error(bucketError)
-
-    const admin = getSupabaseAdmin()!
-    const path = `${ctx.doctor.id}/${newIdPath()}-${safeName(data.filename)}.${extensionFor(
-      data.filename,
-      contentType,
-    )}`
-
-    const { error } = await admin.storage.from(STOREFRONT_BUCKET).upload(path, bytes, {
-      contentType,
-      cacheControl: '31536000',
-      upsert: false,
-    })
+    const path = `${ctx.doctor.id}/${newIdPath()}-${safeName(data.filename)}.${EXTENSION[data.contentType]}`
+    const bucket = admin.storage.from(STOREFRONT_BUCKET)
+    const { data: signed, error } = await bucket.createSignedUploadUrl(path)
     if (error) throw new Error(`Upload failed: ${error.message}`)
-
-    const { data: pub } = admin.storage.from(STOREFRONT_BUCKET).getPublicUrl(path)
     return {
-      url: pub.publicUrl,
+      uploadUrl: signed.signedUrl,
+      apikey,
       path,
-      type: contentType.startsWith('video/') ? ('video' as const) : ('image' as const),
-      bytes: bytes.length,
+      url: bucket.getPublicUrl(path).data.publicUrl,
     }
+  })
+
+/** Deletes a file that was attached in the assistant and taken out again before it was sent. */
+export const discardMediaUpload = createServerFn({ method: 'POST' })
+  .validator(z.object({ accessToken: z.string().min(10).optional(), path: z.string().min(3).max(400) }))
+  .handler(async ({ data }) => {
+    if (!data.accessToken) throw new Error('Sign in required')
+    const ctx = await resolveOwnerFromToken(data.accessToken)
+    if (!data.path.startsWith(`${ctx.doctor.id}/`) || data.path.includes('..')) throw new Error('That is not your file.')
+    await getSupabaseAdmin()?.storage.from(STOREFRONT_BUCKET).remove([data.path])
+    return { ok: true }
   })
 
 function newIdPath() {

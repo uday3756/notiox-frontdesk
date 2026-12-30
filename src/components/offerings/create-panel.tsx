@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { fileToBase64 } from '~/lib/file-base64'
+import { IMAGE_PICK } from '~/lib/media-files'
+import { uploadMedia } from '~/lib/media-upload'
 import { clearOfferingDraft, loadOfferingDraft, saveOfferingDraft } from '~/lib/offering-draft'
 import { formatPlanPrice, isHttpUrl } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
@@ -10,7 +11,6 @@ import {
   upsertOffering,
   upsertPlan,
 } from '~/server/catalog'
-import { uploadStorefrontMedia } from '~/server/storefront-media'
 
 const STEPS = ['Images', 'Title', 'Description', 'Prices & plans', 'Format', 'Schedule', 'Review'] as const
 type Step = (typeof STEPS)[number]
@@ -124,7 +124,6 @@ function savedValues(editing: OwnerOffering | null, planIds: string[]): FormValu
   }
 }
 
-const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/gif'
 
 export function OfferingCreatePanel(props: {
   editing: OwnerOffering | null
@@ -246,17 +245,7 @@ export function OfferingCreatePanel(props: {
     setFurthest((f) => Math.max(f, targetIndex))
   }
 
-  async function uploadImage(file: File): Promise<string> {
-    if (!file.type.startsWith('image/')) {
-      throw new Error('Choose an image file (JPG, PNG, WebP, AVIF or GIF).')
-    }
-    const accessToken = (await getAccessToken()) || undefined
-    const result = await uploadStorefrontMedia({
-      data: { accessToken, filename: file.name, contentType: file.type, data: await fileToBase64(file) },
-    })
-    if (result.type !== 'image') throw new Error('That file is not an image.')
-    return result.url
-  }
+  const uploadImage = async (file: File) => (await uploadMedia(file, { imagesOnly: true })).url
 
   async function onPickCover(file: File | undefined) {
     if (!file) return
@@ -491,7 +480,7 @@ export function OfferingCreatePanel(props: {
               <input
                 ref={coverRef}
                 type="file"
-                accept={IMAGE_ACCEPT}
+                accept={IMAGE_PICK}
                 hidden
                 aria-label="Cover image file"
                 onChange={(e) => void onPickCover(e.target.files?.[0])}
@@ -528,7 +517,7 @@ export function OfferingCreatePanel(props: {
               <input
                 ref={galleryRef}
                 type="file"
-                accept={IMAGE_ACCEPT}
+                accept={IMAGE_PICK}
                 multiple
                 hidden
                 aria-label="More image files"
