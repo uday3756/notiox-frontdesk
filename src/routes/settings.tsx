@@ -347,9 +347,9 @@ function SettingsPage() {
       <section className="nx-panel nx-form-grid nx-animate-in" style={{ maxWidth: 720, marginBottom: '1rem' }}>
         <h2 className="nx-panel-title">Mailbox (SMTP)</h2>
         <p className="nx-panel-muted" style={{ margin: 0 }}>
-          Campaigns send from the platform address <code>no-reply@notiolive.com</code>. A personal
-          Gmail/clinic mailbox here is optional. Use an <strong>app password</strong>, not a normal
-          Gmail password. Never shown back after save.
+          Your emails are sent by NotioX. To send them from your own Gmail or clinic mailbox instead, save
+          it here. Use an <strong>app password</strong>, not a normal Gmail password. Never shown back
+          after save.
         </p>
         <div style={{ display: 'grid', gap: '0.85rem', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' }}>
           <div>
@@ -464,8 +464,6 @@ function SettingsPage() {
                 if (result.test) {
                   if (!result.test.ok) {
                     setSmtpMsg(result.test.error || 'Mailbox saved, but test send failed')
-                  } else if (result.test.demo) {
-                    setSmtpMsg('Mailbox saved, but send was simulated — check host, user, and app password.')
                   } else {
                     setSmtpMsg(`Mailbox saved. Test delivered to ${smtpTestTo}.`)
                   }
@@ -496,7 +494,7 @@ function SettingsPage() {
                   setSmtpPass('')
                   setSmtpHasPass(false)
                   setSmtpConfigured(false)
-                  setSmtpMsg('Mailbox cleared. Campaigns will simulate until you save again.')
+                  setSmtpMsg('Mailbox cleared. Your emails are sent by NotioX again.')
                   await state.reload()
                 } catch (err) {
                   setSmtpMsg(err instanceof Error ? err.message : 'Clear failed')

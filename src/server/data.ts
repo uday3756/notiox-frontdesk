@@ -23,7 +23,7 @@ import {
   updateAssignmentStatus,
   upsertAppConnection,
 } from '~/server/fd-store'
-import { normalizeSmtpInput, publicSmtp, sendMailSmtp } from '~/server/smtp'
+import { normalizeSmtpInput, publicSmtp, sendMail } from '~/server/smtp'
 import {
   createOwnerSupabase,
   insightsFromOwnerData,
@@ -533,15 +533,16 @@ export const saveSmtpSettings = createServerFn({ method: 'POST' })
     }
     await saveSmtpConfig(db, ctx.doctor.id, ctx.doctor.notes, smtp)
 
-    let test: { ok: boolean; demo?: boolean; error?: string; id?: string } | undefined
+    let test: { ok: boolean; error?: string } | undefined
     const testTo = data.testTo?.trim()
     if (testTo && testTo.includes('@')) {
-      test = await sendMailSmtp({
+      test = await sendMail({
+        from: 'help',
         to: testTo,
         subject: 'Front Desk mailbox test',
         html: '<p>Your Front Desk SMTP mailbox is connected. You can send email from Front Desk.</p>',
         text: 'Your Front Desk SMTP mailbox is connected.',
-        smtp,
+        own: smtp,
       })
     }
 
