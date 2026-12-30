@@ -3,9 +3,6 @@ export type WindowChatTurn = { role: 'user' | 'assistant'; content: string }
 /** Conservative total prompt size for Groq free-tier chat models (~8k TPM). */
 export const ASSISTANT_REQUEST_CHAR_BUDGET = 24_000
 
-/** Rough server overhead for client-side context previews (practice + site + prompts). */
-export const ESTIMATED_ASSISTANT_SYSTEM_CHARS = 16_000
-
 /** Max user/assistant turns in one askAssistant request (client trims above this). */
 export const ASSISTANT_CHAT_WIRE_MAX = 40
 
@@ -209,23 +206,6 @@ export function buildChatContextWindow(allTurns: WindowChatTurn[], budgetChars: 
 
 export function chatTurnBudget(totalBudget: number, systemCharCount: number) {
   return Math.max(1_200, totalBudget - systemCharCount)
-}
-
-/** Client-side estimate of which turns will be sent for the open chat. */
-export function previewChatContextWindow(turns: WindowChatTurn[]) {
-  const packed = packChatForTransport(turns)
-  const priorLen = packed.priorContext?.length ?? 0
-  const budget = chatTurnBudget(ASSISTANT_REQUEST_CHAR_BUDGET, ESTIMATED_ASSISTANT_SYSTEM_CHARS + priorLen)
-  const window = buildChatContextWindow(packed.messages, budget)
-  const wireDropped = packed.totalTurnCount - packed.messages.length
-  return {
-    messages: window.messages,
-    leadingSummary: combineEarlierSummaries(packed.priorContext, window.leadingSummary) || null,
-    recentTurnCount: Math.max(0, packed.totalTurnCount - wireDropped - window.summarizedTurnCount),
-    summarizedTurnCount: wireDropped + window.summarizedTurnCount,
-    totalTurnCount: packed.totalTurnCount,
-    summaryIncluded: Boolean(packed.priorContext || window.leadingSummary),
-  }
 }
 
 /** Builds the chat slice that askAssistant validates and the model receives (for tests). */

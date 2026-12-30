@@ -24,6 +24,14 @@ export function loadOfferingDraft<T>(key: string, base: string): T | null {
   }
 }
 
+export function hasOfferingDraft(key: string) {
+  try {
+    return window.sessionStorage.getItem(key) !== null
+  } catch {
+    return false
+  }
+}
+
 export function saveOfferingDraft<T>(key: string, base: string, values: T) {
   try {
     window.sessionStorage.setItem(key, JSON.stringify({ base, values } satisfies Stored<T>))

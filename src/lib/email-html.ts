@@ -107,3 +107,5 @@ export function escapeHtml(value: string): string {
 }
 
 export const EMAIL_TEMPLATE_STORAGE_KEY = 'nx-frontdesk-email-template'
+/** Tells an Email page that is already open to pick up the stored template. */
+export const EMAIL_DRAFT_EVENT = 'nx-email-draft'

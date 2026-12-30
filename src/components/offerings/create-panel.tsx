@@ -87,10 +87,12 @@ type FormDraft = FormValues & {
   planCurrency: string
   /** Plans attached when the form was opened, to tell the owner's own changes apart. */
   basePlanIds: string[]
+  /** The assistant filled this in, and the owner has not left the form since. */
+  byAssistant?: boolean
 }
 
 /** Reapplies the draft's plan changes to the plans attached now, so one attached since is kept. */
-function mergePlanIds(draft: FormDraft, attached: string[]): string[] {
+function mergePlanIds(draft: Pick<FormDraft, 'planIds' | 'basePlanIds'>, attached: string[]): string[] {
   const kept = attached.filter((id) => draft.planIds.includes(id) || !draft.basePlanIds.includes(id))
   const added = draft.planIds.filter((id) => !draft.basePlanIds.includes(id) && !kept.includes(id))
   return [...kept, ...added]
@@ -140,7 +142,11 @@ export function OfferingCreatePanel(props: {
   const { editing, draftKey } = props
   const draftBase = editing?.updated_at ?? ''
   const [saved] = useState(() => savedValues(editing, props.editingPlanIds))
-  const [draft] = useState(() => loadOfferingDraft<FormDraft>(draftKey, draftBase))
+  // The assistant hands over only the fields it filled in, so the rest come from a fresh form.
+  const [draft] = useState(() => {
+    const stored = loadOfferingDraft<Partial<FormDraft>>(draftKey, draftBase)
+    return stored && { ...saved, basePlanIds: saved.planIds, ...stored }
+  })
   const initial = draft ?? saved
   const [step, setStep] = useState<Step>(draft?.step ?? 'Images')
   const [furthest, setFurthest] = useState(draft?.furthest ?? (editing ? STEPS.length - 1 : 0))
@@ -399,7 +405,9 @@ export function OfferingCreatePanel(props: {
 
       {draft && changed && (
         <div className="nx-wizard-note nx-wizard-kept" role="status">
-          <span>We kept what you typed last time.</span>
+          <span>
+            {draft.byAssistant ? 'The assistant filled this in. Check each step before you create it.' : 'We kept what you typed last time.'}
+          </span>
           <button
             type="button"
             className="nx-wizard-edit"

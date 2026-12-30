@@ -20,9 +20,6 @@ import {
 import { formatPlanPrice } from '~/lib/offering-format'
 import { premiumPlanLabel } from '~/lib/premium'
 import { ROLE_LABELS } from '~/lib/types'
-import { AssistantChat } from '~/components/AssistantChat'
-import { useDesk } from '~/components/DeskProvider'
-import { canUseAssistant } from '~/lib/desk'
 import { getBootstrap } from '~/server/data'
 import { getInsights } from '~/server/insights'
 
@@ -190,8 +187,6 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
         })}
         {tile('Premium', summary.premiumPurchases, 'teal', { sub: 'Via your refer code' })}
       </div>
-
-      <OwnerAssistantCard />
 
       <div className="nx-split nx-animate-in" style={{ marginBottom: '1rem' }}>
         <JoinsChart
@@ -471,16 +466,6 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
         )}
       </section>
     </AppShell>
-  )
-}
-
-function OwnerAssistantCard() {
-  const desk = useDesk()
-  if (!canUseAssistant(desk.role)) return null
-  return (
-    <section className="nx-panel nx-ai nx-animate-in" aria-label="AI assistant">
-      <AssistantChat />
-    </section>
   )
 }
 

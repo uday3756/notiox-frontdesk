@@ -1,8 +1,8 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { describeCounts, showTimes } from '~/lib/campaign-progress'
-import { EMAIL_TEMPLATE_STORAGE_KEY, fillName, wrapCampaignHtml } from '~/lib/email-html'
+import { EMAIL_DRAFT_EVENT, EMAIL_TEMPLATE_STORAGE_KEY, fillName, wrapCampaignHtml } from '~/lib/email-html'
 import { productUpdate } from '~/lib/email-starters'
 import { getAccessToken } from '~/lib/session'
 import { listOfferings } from '~/server/catalog'
@@ -20,6 +20,10 @@ function parseExtraEmails(raw: string): string[] {
     .map((e) => e.trim().toLowerCase())
     .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
 }
+
+const FIRST_SUBJECT = 'Weekly check-in from your coach'
+const FIRST_BODY =
+  '<h2>Hi {{name}},</h2><p>Quick check-in from your Front Desk. How did this week go?</p>'
 
 type Campaign = Awaited<ReturnType<typeof listCampaigns>>['campaigns'][number]
 
@@ -39,10 +43,8 @@ function EmailPage() {
     'Write a weekly check-in for clients. Encourage one small win and invite them to reply.',
   )
   const [tone, setTone] = useState<'warm' | 'professional' | 'brief' | 'celebratory'>('warm')
-  const [subject, setSubject] = useState('Weekly check-in from your coach')
-  const [bodyHtml, setBodyHtml] = useState(
-    '<h2>Hi {{name}},</h2><p>Quick check-in from your Front Desk. How did this week go?</p>',
-  )
+  const [subject, setSubject] = useState(FIRST_SUBJECT)
+  const [bodyHtml, setBodyHtml] = useState(FIRST_BODY)
   const [extraContent, setExtraContent] = useState('')
   const [imageUrl, setImageUrl] = useState('')
   const [videoUrl, setVideoUrl] = useState('')
@@ -77,31 +79,47 @@ function EmailPage() {
     if (ownerEmail && !testTo) setTestTo(ownerEmail)
   }, [ownerEmail, testTo])
 
+  const unsaved = useRef(false)
+  unsaved.current = subject !== FIRST_SUBJECT || bodyHtml !== FIRST_BODY
+
+  // A template left by the assistant: on opening this page, or while it is already open.
   useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(EMAIL_TEMPLATE_STORAGE_KEY)
-      if (!raw) return
-      const parsed = JSON.parse(raw) as {
-        subject?: string
-        bodyHtml?: string
-        extraContent?: string
-        imageUrl?: string
-        videoUrl?: string
-        linkUrl?: string
-        linkLabel?: string
+    const pickUp = () => {
+      try {
+        const raw = sessionStorage.getItem(EMAIL_TEMPLATE_STORAGE_KEY)
+        if (!raw) return
+        sessionStorage.removeItem(EMAIL_TEMPLATE_STORAGE_KEY)
+        if (unsaved.current && !confirm('Replace the email you are writing with the assistant’s draft?')) return
+        const parsed = JSON.parse(raw) as {
+          subject?: string
+          bodyHtml?: string
+          extraContent?: string
+          imageUrl?: string
+          videoUrl?: string
+          linkUrl?: string
+          linkLabel?: string
+          recipientMode?: 'all' | 'selected'
+          clientIds?: string[]
+        }
+        if (parsed.subject) setSubject(parsed.subject)
+        if (parsed.bodyHtml) setBodyHtml(parsed.bodyHtml)
+        if (parsed.extraContent) setExtraContent(parsed.extraContent)
+        if (parsed.imageUrl) setImageUrl(parsed.imageUrl)
+        if (parsed.videoUrl) setVideoUrl(parsed.videoUrl)
+        if (parsed.linkUrl) setLinkUrl(parsed.linkUrl)
+        if (parsed.linkLabel) setLinkLabel(parsed.linkLabel)
+        if (parsed.recipientMode) {
+          setRecipientMode(parsed.recipientMode)
+          setSelected(parsed.clientIds || [])
+        }
+        setTested(false)
+      } catch {
+        /* ignore */
       }
-      if (parsed.subject) setSubject(parsed.subject)
-      if (parsed.bodyHtml) setBodyHtml(parsed.bodyHtml)
-      if (parsed.extraContent) setExtraContent(parsed.extraContent)
-      if (parsed.imageUrl) setImageUrl(parsed.imageUrl)
-      if (parsed.videoUrl) setVideoUrl(parsed.videoUrl)
-      if (parsed.linkUrl) setLinkUrl(parsed.linkUrl)
-      if (parsed.linkLabel) setLinkLabel(parsed.linkLabel)
-      sessionStorage.removeItem(EMAIL_TEMPLATE_STORAGE_KEY)
-      setTested(false)
-    } catch {
-      /* ignore */
     }
+    pickUp()
+    window.addEventListener(EMAIL_DRAFT_EVENT, pickUp)
+    return () => window.removeEventListener(EMAIL_DRAFT_EVENT, pickUp)
   }, [])
 
   // The preview shows what the first client would get.

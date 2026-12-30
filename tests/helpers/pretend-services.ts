@@ -1,0 +1,42 @@
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+
+/** Stand-ins for the AI and the website host, on this computer only. */
+export async function startPretendServices() {
+  const state = {
+    /** What the AI says next. A plain object becomes its JSON answer. */
+    answer: {} as unknown,
+    asked: [] as { role: string; content: string }[][],
+    drafts: {} as Record<string, any>,
+    draftWrites: 0,
+    websiteDown: false,
+  }
+  const server = http.createServer((req, res) => {
+    let body = ''
+    req.on('data', (part) => (body += part))
+    req.on('end', () => {
+      const send = (status: number, value: unknown) => {
+        res.writeHead(status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(value))
+      }
+      if (req.url === '/ai/chat/completions') {
+        state.asked.push(JSON.parse(body).messages)
+        const content = typeof state.answer === 'string' ? state.answer : JSON.stringify(state.answer)
+        return send(200, { choices: [{ message: { content } }] })
+      }
+      const slug = req.url?.match(/^\/api\/sites\/([^/]+)\/draft$/)?.[1]
+      if (state.websiteDown) return send(500, { error: 'down' })
+      if (slug && req.method === 'PUT') {
+        state.draftWrites += 1
+        state.drafts[slug] = JSON.parse(body)
+        return send(200, { ok: true })
+      }
+      if (slug && state.drafts[slug]) return send(200, state.drafts[slug])
+      if (req.url === '/api/sites') return send(200, [])
+      send(404, { error: 'none' })
+    })
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  return { state, url, stop: () => new Promise((done) => server.close(done)) }
+}
