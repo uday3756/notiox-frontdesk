@@ -190,6 +190,12 @@ code {
 }
 
 /* Colorful insight tiles */
+/* Text sits above the decorative circle drawn by ::after. */
+.nx-insight > * {
+  position: relative;
+  z-index: 1;
+}
+
 .nx-insight {
   position: relative;
   overflow: hidden;
@@ -510,6 +516,20 @@ code {
   color: var(--nx-accent-deep);
   font-size: 0.88rem;
   font-weight: 600;
+}
+
+.nx-wizard-kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.nx-wizard-kept .nx-wizard-edit {
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  text-decoration: underline;
 }
 
 .nx-wizard-review {
@@ -834,6 +854,17 @@ code {
 
 .nx-off-remove:hover {
   color: #be123c;
+}
+
+/* No hover on touch screens, so Remove has to be visible and big enough to tap. */
+@media (hover: none), (any-pointer: coarse) {
+  .nx-off-remove {
+    opacity: 1;
+    width: 2.75rem;
+    height: 2.75rem;
+    font-size: 1.35rem;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+  }
 }
 
 .nx-off-card-add {
@@ -5347,6 +5378,34 @@ code {
   display: flex;
   justify-content: flex-end;
   margin-bottom: 0.35rem;
+}
+
+/* Both buttons sit on the right on small screens: stack the assistant above Quick actions. */
+@media (max-width: 860px) {
+  .nx-qa ~ .nx-ai-float {
+    right: 0.85rem;
+    bottom: 9.3rem;
+  }
+
+  /* While the assistant is open it takes their place; its Close button brings them back. */
+  .nx-qa:has(~ .nx-ai-float .nx-ai-panel),
+  .nx-ai-panel ~ .nx-ai-launch {
+    display: none;
+  }
+
+  .nx-qa ~ .nx-ai-float:has(.nx-ai-panel) {
+    bottom: 5.6rem;
+  }
+
+  .nx-ai-panel {
+    max-height: min(36rem, calc(100vh - 6.6rem));
+    max-height: min(36rem, calc(100dvh - 6.6rem));
+  }
+
+  /* Room to scroll the last controls out from under the stack. */
+  .nx-main:has(~ .nx-qa) {
+    padding-bottom: 13.75rem;
+  }
 }
 
 .nx-ai-compact .nx-ai-log {
