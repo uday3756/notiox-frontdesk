@@ -68,7 +68,17 @@ describe('which AI answers', () => {
     vi.stubEnv('AI_API_KEY', 'groq')
     answer = (c) => (c.key === 'groq' ? says('From Groq.') : c.body.model === 'deepseek-flash' ? says('   ') : new Response('busy', { status: 503 }))
     expect(await chatComplete(hi, { job: 'thinking' })).toMatchObject({ content: 'From Groq.' })
-    expect(calls.map((c) => c.body.model)).toEqual(['deepseek-v4-pro', 'deepseek-flash', 'openai/gpt-oss-20b'])
+    expect(calls.map((c) => c.body.model)).toEqual(['deepseek-v4-pro', 'deepseek-flash', 'deepseek-flash', 'openai/gpt-oss-20b'])
+  })
+
+  it('asks once more when the reply is blank', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', 'env-key')
+    answer = () => says(calls.length === 1 ? '  \n ' : 'Hello.')
+    expect(await chatComplete(hi, { job: 'quick' })).toEqual({ content: 'Hello.', model: 'deepseek-flash' })
+    calls = []
+    answer = () => says(' ')
+    await expect(chatComplete(hi, { job: 'quick' })).rejects.toThrow('busy')
+    expect(calls).toHaveLength(2)
   })
 
   it('says plainly when the credit has run out or the key is wrong, and never shows a key', async () => {

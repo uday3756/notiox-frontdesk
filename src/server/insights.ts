@@ -17,6 +17,7 @@ import {
   asksToBringBack,
   asksToRemoveOffering,
   asksWhatToBringBack,
+  inReplyFormat,
   offeringsNamedIn,
   replyForActions,
   type AssistantEvent,
@@ -311,7 +312,7 @@ async function* answerOwner(
     ...(earlierSummary
       ? [{ role: 'system' as const, content: earlierChatSystemMessage(earlierSummary) }]
       : []),
-    ...contextWindow.messages,
+    ...inReplyFormat(contextWindow.messages),
   ]
 
   yield { step: 'thinking' }

@@ -335,6 +335,45 @@ export function turnForModel(turn: { content: string; cards?: ActionCard[]; file
   return `${turn.content.slice(0, 3000)}\n${cards.join('\n')}`
 }
 
+const FILL_THE_CARD =
+  'Reply with the whole JSON object again. A card only appears when you fill createOffering, shareOffering, removeOfferings, bringBack, email or edits, so fill the right one whenever you offer to do something.'
+
+/** What the model had filled in to get a card with this note. */
+function filledFor(note: string): Record<string, unknown> {
+  const title = note.match(/“(.+)”/)?.[1]
+  if (/^\[Card: Email draft: /.test(note)) return { email: { subject: note.match(/^\[Card: Email draft: (.*)\. Status: /)?.[1] ?? '' } }
+  if (!title) return {}
+  if (/^\[Card: Create /.test(note)) return { createOffering: { title } }
+  if (/^\[Card: Remove /.test(note)) return { removeOfferings: [title] }
+  if (/^\[Card: Bring back /.test(note)) return { bringBack: [title] }
+  const to = note.match(/^\[Card: (?:Turn|Make) .*” (?:back into a )?(draft|private|public)\. /)?.[1]
+  return to ? { shareOffering: [{ title, to }] } : {}
+}
+
+/**
+ * Earlier replies, written the way the model has to answer now. It copies them: shown plain text with
+ * card notes, a model held to JSON can only answer with blanks, and shown the words alone it leaves
+ * the action out and no card appears.
+ */
+export function inReplyFormat<T extends { role: string; content: string }>(turns: T[]) {
+  const remind = turns.some((turn) => turn.role === 'assistant')
+  return turns.flatMap((turn, i): { role: 'system' | 'user' | 'assistant'; content: string }[] => {
+    if (turn.role !== 'assistant') {
+      const newest = remind && i === turns.length - 1
+      return [...(newest ? [{ role: 'system' as const, content: FILL_THE_CARD }] : []), { role: 'user', content: turn.content }]
+    }
+    const [reply = '', ...cards] = turn.content.split(/\n(?=\[Card: )/)
+    const nothing = { edits: null, createOffering: null, shareOffering: null, removeOfferings: null, bringBack: null, email: null }
+    const filled = cards.map(filledFor)
+    const removed = filled.flatMap((f) => (f.removeOfferings as string[]) ?? [])
+    const answer = { reply, ...nothing, ...Object.assign({}, ...filled), ...(removed.length ? { removeOfferings: removed } : {}) }
+    return [
+      ...(reply.trim() ? [{ role: 'assistant' as const, content: JSON.stringify(answer) }] : []),
+      ...(cards.length ? [{ role: 'system' as const, content: cards.join('\n') }] : []),
+    ]
+  })
+}
+
 const YES_WORDS = "(?:yes|yeah|yep|sure|ok|okay|please|do it|go ahead|yes please)"
 
 /** A short typed or spoken answer to “Shall I make it public?”. Anything longer goes to the assistant. */
