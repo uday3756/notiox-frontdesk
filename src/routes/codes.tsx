@@ -74,7 +74,7 @@ function CodesPage() {
     <AppShell>
       <header className="nx-page-header nx-animate-in">
         <div>
-          <h1 className="font-display">Codes</h1>
+          <h1 className="font-display">Invite codes</h1>
           <p>
             Your referral codes only. Clients enter them in{' '}
             <a

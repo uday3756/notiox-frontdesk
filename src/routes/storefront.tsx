@@ -202,7 +202,7 @@ function StorefrontRoute() {
   }
 
   return (
-    <AppShell subtitle={`Storefront · /sandbox/${loaded.ownerSlug}`}>
+    <AppShell>
       <StorefrontBuilder
         site={draft}
         setSite={setSite}

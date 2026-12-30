@@ -99,7 +99,7 @@ export const saveStorefrontDomains = createServerFn({ method: 'POST' })
 
     const current = blob.storefront
     if (!current?.ownerSlug) {
-      throw new Error('Open the Storefront first so a site slug is assigned.')
+      throw new Error('Open Website first so a site slug is assigned.')
     }
 
     const patch = { ...current }

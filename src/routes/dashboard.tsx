@@ -133,11 +133,7 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
   )
 
   return (
-    <AppShell
-      brand={boot.owner.brand_name || 'NotioX Front Desk'}
-      subtitle={boot.owner.full_name || undefined}
-      peopleLabel={people.titlePlural}
-    >
+    <AppShell peopleLabel={people.titlePlural}>
       <MissingKeysBanner keys={boot.missingKeys} />
       <header className="nx-page-header nx-animate-in">
         <div>
@@ -294,7 +290,10 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
                 </span>
                 <span
                   className="nx-ins-pill"
-                  style={{ background: CATEGORY_META[e.category].soft, color: CATEGORY_META[e.category].color }}
+                  style={{
+                    background: CATEGORY_META[e.category].soft,
+                    color: `color-mix(in srgb, ${CATEGORY_META[e.category].color} 62%, #041f1c)`,
+                  }}
                 >
                   {CATEGORY_META[e.category].label}
                 </span>
@@ -317,7 +316,7 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
           </div>
           <div className="nx-ins-mix">
             {(Object.keys(mix.byCategory) as CalendarCategory[]).map((c) => (
-              <span key={c} className="nx-ins-pill" style={{ background: CATEGORY_META[c].soft, color: CATEGORY_META[c].color }}>
+              <span key={c} className="nx-ins-pill" style={{ background: CATEGORY_META[c].soft, color: `color-mix(in srgb, ${CATEGORY_META[c].color} 62%, #041f1c)` }}>
                 {CATEGORY_META[c].label} <strong>{mix.byCategory[c]}</strong>
               </span>
             ))}

@@ -238,7 +238,7 @@ function TasksPage() {
     )
   }
 
-  const { tasks, assignments, clients, topics, offerings, storage, progress } = data
+  const { tasks, assignments, clients, topics, offerings, progress } = data
   const plainTopics = topics.filter((t) => !topicOffering.has(t.id))
   const offeringsWithWork = offerings.filter((o) => topics.some((t) => t.offering_id === o.id))
   const openTasks = progress.totals.openTasks
@@ -279,7 +279,6 @@ function TasksPage() {
             {isDesk
               ? `See what each of your ${people.plural} was given and mark work done.`
               : `Send a task to your ${people.plural}, then check the list below.`}
-            {!isDesk && storage === 'notes' ? ' (Waiting on fd_* migration — saved on your doctor profile until SQL is applied.)' : ''}
           </p>
         </div>
         <MoreToggle
