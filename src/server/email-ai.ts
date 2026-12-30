@@ -49,7 +49,7 @@ function localTemplate(data: z.infer<typeof input>, brand: string) {
 }
 
 async function llmTemplate(data: z.infer<typeof input>, brand: string) {
-  if (!aiConfigured()) return null
+  if (!(await aiConfigured())) return null
 
   const system = `You write HTML email templates for coaches, clinicians, and clinics.
 Return ONLY valid JSON: {"subject":"...","html":"..."}.
@@ -75,7 +75,7 @@ Rules:
       { role: 'system', content: system },
       { role: 'user', content: user },
     ],
-    { temperature: 0.5, maxTokens: 1600 },
+    { job: 'quick', temperature: 0.5, maxTokens: 1600 },
   )
   const parsed = parseJsonReply<{ subject?: string; html?: string }>(content)
   if (!parsed.html) throw new Error('AI JSON missing html')

@@ -33,6 +33,7 @@ import type { InsightsCatalog, InsightsClient } from '~/lib/insights-stats'
 import { siteAssistantSummary } from '~/lib/site-assistant'
 import { SITE_PALETTES, type SiteConfig } from '~/lib/site-config'
 import { aiConfigured, chatComplete } from '~/server/ai'
+import { needsThinking } from '~/server/ai-settings'
 import { proposeActions, siteOptions, uploadedMedia } from '~/server/assistant-actions'
 import { loadAssistantSite } from '~/server/assistant-site'
 import { resolveDeskFromToken, type DeskContext } from '~/server/desk-scope'
@@ -100,7 +101,7 @@ export const getInsights = createServerFn({ method: 'POST' })
       summary,
       premium,
       catalog,
-      ai: { configured: aiConfigured() },
+      ai: { configured: await aiConfigured() },
     }
   })
 
@@ -306,7 +307,8 @@ async function* answerOwner(
   ]
 
   yield { step: 'thinking' }
-  const completionOpts = { temperature: 0.4, maxTokens: 4096, timeoutMs: 30000, jsonObject: true }
+  const job = needsThinking(lastAsk) ? ('thinking' as const) : ('quick' as const)
+  const completionOpts = { job, temperature: 0.4, maxTokens: 4096, timeoutMs: 30000, jsonObject: true }
   const { content } = await chatComplete(messages, completionOpts)
   let parsed = parseAssistantPayload(content)
   const requestedAdds = site ? sectionAddsFromRequest(lastAsk, site.pages) : []

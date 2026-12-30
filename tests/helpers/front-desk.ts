@@ -12,6 +12,7 @@ export async function startFrontDesk() {
     'tests/helpers/base-schema.sql',
     'tests/helpers/back-office-tables.sql',
     'supabase/migrations/20261230120000_mail_campaigns.sql',
+    'supabase/migrations/20261231090000_ai_settings.sql',
   ])
   const post = await startPretendMailServer({ user: MAILBOX, pass: PASS })
   const settings: Record<string, string> = {
@@ -31,6 +32,7 @@ export async function startFrontDesk() {
     MAIL_FROM_ACCOUNTS: '',
     MAIL_FROM_UPDATES: '',
     MAIL_CAMPAIGN_DAILY_CAP: '',
+    DEEPSEEK_API_KEY: '',
   }
   const sql = async (text: string, values: unknown[] = []) => (await supa.db.query<any>(text, values)).rows
 
@@ -44,7 +46,8 @@ export async function startFrontDesk() {
     /** Start every test with nobody in the database and nothing sent. */
     reset: async () => {
       await supa.db.exec(`truncate auth.users, public.profiles, public.doctors, public.patient_doctor_links,
-        public.mail_opt_outs, public.mail_campaign_people, public.mail_turns, public.fd_email_campaigns cascade`)
+        public.mail_opt_outs, public.mail_campaign_people, public.mail_turns, public.fd_email_campaigns,
+        public.ai_jobs, public.ai_connections cascade`)
       supa.authChanges.length = 0
       post.caught.length = 0
       post.answer(() => undefined)
