@@ -104,6 +104,7 @@ export function normalizeOffering(raw: OwnerOffering): OwnerOffering {
     starts_on: isoDate(r.starts_on),
     ends_on: isoDate(r.ends_on),
     term: r.term === 'monthly' || r.term === 'fixed' ? r.term : null,
+    visibility: r.visibility === 'draft' || r.visibility === 'private' ? r.visibility : 'public',
   }
 }
 

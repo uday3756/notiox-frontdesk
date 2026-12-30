@@ -4,6 +4,7 @@ import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { describeCounts, showTimes } from '~/lib/campaign-progress'
 import { EMAIL_DRAFT_EVENT, EMAIL_TEMPLATE_STORAGE_KEY, fillName, wrapCampaignHtml } from '~/lib/email-html'
 import { productUpdate } from '~/lib/email-starters'
+import { isShared } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
 import { listOfferings } from '~/server/catalog'
 import { getBootstrap, listClients } from '~/server/data'
@@ -456,7 +457,7 @@ function EmailPage() {
             value={linkLabel}
             onChange={(e) => markDirty(setLinkLabel)(e.target.value)}
           />
-          {state.data.offerings.offerings.length > 0 && (
+          {state.data.offerings.offerings.some(isShared) && (
             <select
               className="nx-select"
               style={{ marginTop: '0.4rem' }}
@@ -464,13 +465,14 @@ function EmailPage() {
               onChange={(e) => attachLink(e.target.value)}
             >
               <option value="">Attach an offering or session…</option>
-              {state.data.offerings.offerings.map((o) => (
+              {state.data.offerings.offerings.filter(isShared).map((o) => (
                 <option key={o.id} value={`offering:${o.id}`}>
                   Offering · {o.title}
                 </option>
               ))}
               {state.data.offerings.sessions.map((s) => {
                 const off = state.data.offerings.offerings.find((o) => o.id === s.offering_id)
+                if (off && !isShared(off)) return null
                 return (
                   <option key={s.id} value={`session:${s.id}`}>
                     Session · {off?.title || 'Offering'} · {s.title}

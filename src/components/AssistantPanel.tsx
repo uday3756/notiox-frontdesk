@@ -74,7 +74,7 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
   useEffect(() => {
     const el = log.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [turns.length, steps.length, busy, session.error, session.stopped, historyOpen, panelOpen])
+  }, [turns.length, turns.at(-1)?.cards?.length, steps.length, busy, session.error, session.stopped, historyOpen, panelOpen])
 
   // The box grows with the text, up to a point.
   useEffect(() => {

@@ -157,7 +157,7 @@ export function practiceDataset(
 
   sections.push(
     [
-      'OFFERINGS (title | code | type | format | dates | plans)',
+      'OFFERINGS (title | code | type | format | dates | plans | who can see it)',
       ...data.offerings.map((o) => {
         const plans = plansFor(o.id)
         const format = o.mode === 'online' ? 'online' : `onsite${o.place ? ` at ${clip(o.place, 40)}` : ''}`
@@ -171,6 +171,7 @@ export function practiceDataset(
           format,
           dates,
           plans.length ? plans.map((p) => `${p.name} ${formatPlanPrice(p.price)}`).join(', ') : 'no plan attached',
+          o.visibility ?? 'public',
         ].join(' | ')
         return o.description ? `${head}\n  ${clip(o.description, 160)}` : head
       }),

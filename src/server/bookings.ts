@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { isShared } from '~/lib/offering-format'
 import { normalizeAudience } from '~/lib/audience'
 import { bookingStatus, needsAmount, PAYMENT_STATE, SESSION_GRACE_MS, type Booking } from '~/lib/desk'
 import type { OwnerOfferingSession } from '~/lib/types'
@@ -41,7 +42,7 @@ export const getBookingDesk = createServerFn({ method: 'POST' })
       audience: normalizeAudience(blob.audience),
       paymentReady: paymentsReady(),
       clients: clients.map((c) => ({ id: c.id, name: c.full_name, email: c.email })),
-      offerings: (blob.offerings || []).map((o) => ({
+      offerings: (blob.offerings || []).filter(isShared).map((o) => ({
         id: o.id,
         title: o.title,
         kind: o.kind,
@@ -105,6 +106,7 @@ export const createBooking = createServerFn({ method: 'POST' })
 
       const offering = (blob.offerings || []).find((o) => o.id === data.offeringId)
       if (!offering) throw new Error('That offering no longer exists.')
+      if (!isShared(offering)) throw new Error('That offering is still a draft. Make it private or public first.')
 
       const plans = plansFor(blob, offering.id)
       const plan = plans.find((p) => p.id === data.planId) || null

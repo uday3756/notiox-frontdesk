@@ -17,14 +17,14 @@ import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { normalizeFrontdeskFeatures } from '~/lib/frontdesk-features'
 import { choosePlace, mediaPlaces, placeOnSite, takeOffSite, type Placed } from '~/lib/media-places'
 import type { UploadedMedia } from '~/lib/media-files'
-import { isHttpUrl } from '~/lib/offering-format'
+import { isHttpUrl, VISIBILITIES, visibilityNote } from '~/lib/offering-format'
 import { applySiteAssistantEdits } from '~/lib/site-assistant'
 import { SITE_COLOR_KEYS, siteFingerprint, type SiteConfig } from '~/lib/site-config'
 import type { OwnerClient, OwnerOffering } from '~/lib/types'
 import { loadAssistantSite, saveAssistantDraft } from '~/server/assistant-site'
 import { requireFeature, resolveDeskFromToken, type DeskContext } from '~/server/desk-scope'
 import { loadWorkspace, type WorkspaceBlob } from '~/server/fd-store'
-import { removeOwnerOffering, writeOwnerOffering } from '~/server/offering-write'
+import { removeOwnerOffering, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
 import { isOwnUpload } from '~/server/media-bucket'
 
 const MAX_CARDS = 5
@@ -78,6 +78,23 @@ function createAction(raw: unknown, offerings: OwnerOffering[], problems: string
     ...(cover ? { imageUrl: cover } : {}),
   }
   return { kind: 'create-offering', id: crypto.randomUUID(), offering }
+}
+
+/** Who can see an offering, for each one asked about. `skip` is the one being created in the same reply. */
+function shareActions(raw: unknown, offerings: OwnerOffering[], problems: string[], skip?: string): AssistantAction[] {
+  const actions = new Map<string, AssistantAction>()
+  for (const item of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+    const name = names(item)[0]
+    if (!name || name === skip) continue
+    const to = VISIBILITIES.find((v) => v === record(item).to)
+    const match = offeringsCalled(name, offerings)
+    if (!match.length) problems.push(`I could not find an offering called “${name}”.`)
+    for (const o of match) {
+      if (o.visibility === to) problems.push(`“${o.title}” is already ${to === 'draft' ? 'a draft' : to}.`)
+      else actions.set(o.id, { kind: 'share-offering', offeringId: o.id, title: o.title, now: o.visibility, ...(to ? { to } : {}) })
+    }
+  }
+  return [...actions.values()]
 }
 
 function emailAction(raw: unknown, clients: OwnerClient[], problems: string[]): AssistantAction | null {
@@ -142,6 +159,7 @@ export function proposeActions(input: {
   blob: WorkspaceBlob
   clients: OwnerClient[]
   createOffering: unknown
+  shareOffering: unknown
   /** Offerings the owner named themselves, used when the model leaves them out. */
   namedForRemoval: OwnerOffering[]
   removeOfferings: unknown
@@ -170,6 +188,7 @@ export function proposeActions(input: {
     const cover = files.find((f) => f.type === 'image')
     const create = createAction(input.createOffering, offerings, problems, cover?.url)
     actions.push(create)
+    actions.push(...shareActions(input.shareOffering, offerings, problems, create?.kind === 'create-offering' ? create.offering.title : undefined))
     if (create && cover) files = files.filter((f) => f !== cover)
   }
   if (on.storefront) actions.push(siteAction(input.edits, input.site, input.siteOpts, problems))
@@ -250,6 +269,11 @@ const runInput = z.object({
       }),
     }),
     z.object({
+      kind: z.literal('share-offering'),
+      offeringId: z.string().min(1),
+      to: z.enum(['draft', 'private', 'public']),
+    }),
+    z.object({
       kind: z.literal('remove-offering'),
       offeringId: z.string().min(1),
       title: z.string(),
@@ -277,6 +301,9 @@ export type ActionResult = {
   /** The open website draft with the change in it. */
   site?: SiteConfig
   placed?: Placed
+  url?: string
+  /** What to ask the owner next. */
+  next?: AssistantAction
 }
 
 type PlaceRequest = Pick<z.infer<typeof runInput>, 'from' | 'site'> & {
@@ -354,11 +381,25 @@ export const runAssistantAction = createServerFn({ method: 'POST' })
       requireFeature(desk, 'offerings')
       const cover = action.offering.imageUrl
       if (cover && !isOwnUpload(cover, desk.doctor.id)) throw new Error('That photo is not one you uploaded here.')
-      const { offering } = await writeOwnerOffering(data.accessToken, { ...action.offering, newId: action.id })
+      const { offering } = await writeOwnerOffering(data.accessToken, { ...action.offering, newId: action.id, visibility: 'draft' })
+      const isDraft = offering.visibility === 'draft'
       return {
         ok: true,
-        note: `“${offering.title}” is in Offerings.`,
+        note: isDraft ? `“${offering.title}” is saved as a draft. Only you can see it.` : `“${offering.title}” is in Offerings.`,
         link: { to: '/offerings', label: 'Open it', focus: offering.id },
+        ...(isDraft ? { next: { kind: 'share-offering', offeringId: offering.id, title: offering.title, now: 'draft' } } : {}),
+      }
+    }
+
+    if (action.kind === 'share-offering') {
+      requireFeature(desk, 'offerings')
+      const { offering, before, url } = await setOwnerOfferingVisibility(data.accessToken, action.offeringId, action.to)
+      const hasWebsite = normalizeFrontdeskFeatures(desk.doctor.frontdesk_features).storefront
+      return {
+        ok: true,
+        note: visibilityNote(offering.title, before, action.to, hasWebsite),
+        link: { to: '/offerings', label: 'Open it', focus: offering.id },
+        ...(action.to === 'draft' ? {} : { url }),
       }
     }
 

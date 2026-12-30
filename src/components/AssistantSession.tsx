@@ -14,7 +14,9 @@ import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import {
   emailBodyHtml,
   turnForModel,
+  answerToShare,
   type ActionCard,
+  type AssistantAction,
   type AssistantLink,
   type AssistantReply,
   type AssistantStep,
@@ -109,6 +111,8 @@ function chatTitle(turns: ChatTurn[]) {
   const first = turns.find((turn) => turn.role === 'user')?.content.trim() || 'Chat'
   return first.length > 48 ? `${first.slice(0, 48)}…` : first
 }
+
+const actionName = (card: ActionCard) => (card.action.kind === 'share-offering' ? card.action.title : '')
 
 function mapCards(store: Store, change: (card: ActionCard) => ActionCard): Store {
   return {
@@ -283,33 +287,6 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
     [letGo, saveTurns],
   )
 
-  const ask = useCallback(
-    (text: string, screen?: string) => {
-      if (!canUseAssistant(desk.role)) {
-        setError(ASSISTANT_OWNER_ONLY)
-        return
-      }
-      if (request.current) return
-      const attached = filesRef.current
-      // Still uploading, or one failed: the owner sees which on the file itself.
-      if (attached.some((f) => !f.media)) return
-      const sent = attached.map((f) => f.media!)
-      const q = text.trim() || (sent.length ? `Put ${sent.length > 1 ? 'these' : 'this'} where it fits best.` : '')
-      if (!q) return
-      const { activeId, chats } = storeRef.current
-      const id = activeId || `chat-${Date.now()}`
-      const history: ChatTurn[] = [
-        ...(chats.find((chat) => chat.id === id)?.turns ?? []),
-        { role: 'user', content: q, ...(sent.length ? { files: sent } : {}) },
-      ]
-      saveTurns(id, history)
-      setDraft('')
-      changeFiles([])
-      void send(id, history, screen)
-    },
-    [changeFiles, desk.role, saveTurns, send],
-  )
-
   const attach = useCallback(
     (picked: Iterable<File>) => {
       if (!canUseAssistant(desk.role)) return
@@ -391,6 +368,19 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
     [commit],
   )
 
+  /** Puts the next question under the card it came from. */
+  const addCardAfter = useCallback(
+    (id: string, action: AssistantAction) => {
+      const next: ActionCard = { id: crypto.randomUUID(), action, status: 'waiting' }
+      const { chats } = storeRef.current
+      const withNext = (turn: ChatTurn) =>
+        turn.cards?.some((c) => c.id === id) ? { ...turn, cards: turn.cards.flatMap((c) => (c.id === id ? [c, next] : [c])) } : turn
+      commit({ ...storeRef.current, chats: chats.map((chat) => ({ ...chat, turns: chat.turns.map(withNext) })) })
+      if (!panelRef.current) setUnread(true)
+    },
+    [commit],
+  )
+
   const approve = useCallback(
     (card: ActionCard) => {
       const { action, id } = card
@@ -412,8 +402,9 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
         return
       }
 
+      if (action.kind === 'share-offering' && !action.to) return
       running.current.add(id)
-      updateCard(id, { status: 'running', note: undefined })
+      updateCard(id, { action, status: 'running', note: undefined })
       const account = keyRef.current
       void (async () => {
         try {
@@ -421,7 +412,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
           const live = action.kind === 'edit-site' || action.kind === 'place-media' ? liveSiteDraft() : null
           const from = action.kind === 'place-media' ? card.placed : undefined
           const result = await runAssistantAction({
-            data: { accessToken, action, ...(live ? { site: live } : {}), ...(from ? { from } : {}) },
+            data: { accessToken, action: action.kind === 'share-offering' ? { ...action, to: action.to! } : action, ...(live ? { site: live } : {}), ...(from ? { from } : {}) },
           })
           if (keyRef.current !== account) return
           if (result.site) {
@@ -431,8 +422,9 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
             }
             applyLiveSiteDraft(result.site as SiteConfig)
           }
-          updateCard(id, { status: result.ok ? 'done' : 'failed', note: result.note, link: result.link, ...(result.placed ? { placed: result.placed } : {}) })
+          updateCard(id, { status: result.ok ? 'done' : 'failed', note: result.note, link: result.link, url: result.url, ...(result.placed ? { placed: result.placed } : {}) })
           if (!result.ok) return
+          if (result.next) addCardAfter(id, result.next)
           if (action.kind === 'remove-offering') clearOfferingDraft(offeringDraftKey(userId, action.offeringId))
           const onSite = action.kind === 'edit-site' || action.kind === 'place-media'
           if (onSite && !result.site) window.dispatchEvent(new Event('nx-storefront-reload'))
@@ -446,16 +438,61 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
         }
       })()
     },
-    [desk.role, navigate, updateCard, userId],
+    [addCardAfter, desk.role, navigate, updateCard, userId],
   )
 
   const decline = useCallback(
     (card: ActionCard) => {
       if (running.current.has(card.id)) return
       if (card.placed) updateCard(card.id, { status: 'done', note: 'Left where it was.' })
-      else updateCard(card.id, { status: 'declined', note: 'Left as it is.' })
+      else {
+        const asked = card.action.kind === 'share-offering' && !card.action.to
+        updateCard(card.id, {
+          status: 'declined',
+          note: asked ? `“${actionName(card)}” stays a draft. Ask me any time to make it public.` : 'Left as it is.',
+        })
+      }
     },
     [updateCard],
+  )
+
+  const ask = useCallback(
+    (text: string, screen?: string) => {
+      if (!canUseAssistant(desk.role)) {
+        setError(ASSISTANT_OWNER_ONLY)
+        return
+      }
+      if (request.current) return
+      const attached = filesRef.current
+      // Still uploading, or one failed: the owner sees which on the file itself.
+      if (attached.some((f) => !f.media)) return
+      const sent = attached.map((f) => f.media!)
+      const q = text.trim() || (sent.length ? `Put ${sent.length > 1 ? 'these' : 'this'} where it fits best.` : '')
+      if (!q) return
+      const { activeId, chats } = storeRef.current
+      const id = activeId || `chat-${Date.now()}`
+      const history: ChatTurn[] = [
+        ...(chats.find((chat) => chat.id === id)?.turns ?? []),
+        { role: 'user', content: q, ...(sent.length ? { files: sent } : {}) },
+      ]
+      setDraft('')
+      changeFiles([])
+      const asked = history.at(-2)?.cards?.find(
+        (c) => c.status === 'waiting' && c.action.kind === 'share-offering' && !c.action.to,
+      )
+      const said = asked && !sent.length ? answerToShare(q) : null
+      if (asked?.action.kind === 'share-offering' && said) {
+        // “Yes” or “private” answers the question on the card, so the card moves down to the answer.
+        const before = history.map((t) => (t.cards?.includes(asked) ? { ...t, cards: t.cards.filter((c) => c !== asked) } : t))
+        saveTurns(id, [...before, { role: 'assistant', content: said === 'skip' ? 'No problem.' : 'On it.', cards: [asked] }])
+        if (said === 'skip') decline(asked)
+        else approve({ ...asked, action: { ...asked.action, to: said } })
+        return
+      }
+      saveTurns(id, history)
+      void send(id, history, screen)
+    },
+    [approve, changeFiles, decline, desk.role, saveTurns, send],
   )
 
   const adjust = useCallback(
@@ -490,7 +527,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
         step: 'Title',
         byAssistant: true,
       })
-      updateCard(card.id, { status: 'opened', note: 'Opened in the form. Press Create there when it is right.' })
+      updateCard(card.id, { status: 'opened', note: 'Opened in the form. Save it there when it is right. It stays a draft until you say who can see it.' })
       void navigate({ to: '/offerings', search: { do: 'create-offering' } })
     },
     [navigate, updateCard, userId],

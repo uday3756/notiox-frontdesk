@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { isPublic } from '~/lib/offering-format'
 import { hasSupabase } from '~/lib/env'
 import {
   defaultSiteConfig,
@@ -170,7 +171,7 @@ export const getStorefront = createServerFn({ method: 'POST' })
         publicUrl: publicUrl(slug, page.isHome ? undefined : page.slug),
       })),
       offeringCount: merged.offerings.length,
-      frontdeskOfferingCount: offerings.length,
+      frontdeskOfferingCount: offerings.filter(isPublic).length,
       authenticated: true as const,
     }
   })

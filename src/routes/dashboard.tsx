@@ -17,7 +17,7 @@ import {
   type JoinBucket,
   type StatusGroup,
 } from '~/lib/insights-stats'
-import { formatPlanPrice } from '~/lib/offering-format'
+import { formatPlanPrice, isPublic, VISIBILITY } from '~/lib/offering-format'
 import { premiumPlanLabel } from '~/lib/premium'
 import { ROLE_LABELS } from '~/lib/types'
 import { getBootstrap } from '~/server/data'
@@ -335,6 +335,7 @@ function InsightsView({ boot, data }: { boot: Boot; data: Data }) {
                   <div>
                     <strong>{o.title}</strong>
                     <em>
+                      {isPublic(o) ? '' : `${VISIBILITY[o.visibility].label} · `}
                       {start ? start.toLocaleDateString([], { month: 'short', day: 'numeric' }) : 'No date'}
                       {sessions ? ` · ${sessions} session${sessions === 1 ? '' : 's'}` : ''}
                     </em>

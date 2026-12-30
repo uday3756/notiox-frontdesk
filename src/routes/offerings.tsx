@@ -4,13 +4,14 @@ import { AppShell } from '~/components/AppShell'
 import { FeatureGate } from '~/components/FeatureGate'
 import { MoreToggle } from '~/components/MoreToggle'
 import { KIND_LABELS, OfferingCreatePanel, TERM_LABELS } from '~/components/offerings/create-panel'
+import { WhoCanSee } from '~/components/offerings/who-can-see'
 import { PlansPanel } from '~/components/offerings/plans-panel'
 import type { OfferingQuickAction } from '~/components/CreateMenu'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { audienceLabels } from '~/lib/audience'
 import { clearOfferingDraft, offeringDraftKey } from '~/lib/offering-draft'
-import { formatPlanPrice } from '~/lib/offering-format'
+import { formatPlanPrice, VISIBILITY, visibilityNote } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
 import type { OwnerOffering, OwnerPlan } from '~/lib/types'
 import {
@@ -19,6 +20,7 @@ import {
   deleteSession,
   linkPlanToOffering,
   listOfferings,
+  setOfferingVisibility,
   unlinkPlanFromOffering,
   upsertSection,
   upsertSession,
@@ -61,7 +63,7 @@ function OfferingsPage() {
   const [plansOpen, setPlansOpen] = useState(false)
   const [planFocusKey, setPlanFocusKey] = useState(0)
   const [detailMore, setDetailMore] = useState(false)
-  const [detailTool, setDetailTool] = useState<'share' | 'plans' | 'sections' | 'session'>('share')
+  const [detailTool, setDetailTool] = useState<'plans' | 'sections' | 'session'>('plans')
   const detailRef = useRef<HTMLElement>(null)
   const topRef = useRef<HTMLDivElement>(null)
   const { do: quickAction, focus } = Route.useSearch()
@@ -70,6 +72,7 @@ function OfferingsPage() {
   const people = audienceLabels(undefined)
   const features = useFrontdeskFeatures()
   const userId = features.status === 'ready' ? features.session.userId : ''
+  const hasWebsite = features.status === 'ready' && features.features.storefront
   const draftKeyFor = (offeringId: string | null) => offeringDraftKey(userId, offeringId)
 
   function openPanel(target: 'new' | OwnerOffering) {
@@ -229,11 +232,15 @@ function OfferingsPage() {
                 setPanelKey((k) => k + 1)
               }}
               onPlansChanged={state.reload}
-              onSaved={async (offeringId, url) => {
+              onSaved={async (offering, url) => {
                 setPanel(null)
-                setActiveOffering(offeringId)
+                setActiveOffering(offering.id)
                 setDetailMore(false)
-                setMsg(`Saved. Share link: ${url}`)
+                setMsg(
+                  offering.visibility === 'draft'
+                    ? `“${offering.title}” is saved as a draft. Choose who can see it below.`
+                    : `Saved. Share link: ${url}`,
+                )
                 await state.reload()
               }}
             />
@@ -336,6 +343,19 @@ function OfferingsPage() {
             </div>
           </div>
 
+          <WhoCanSee
+            offering={current}
+            url={linkMap.get(current.id)}
+            busy={busy}
+            onChange={(visibility) =>
+              void runDetail(async () => {
+                const accessToken = (await getAccessToken()) || undefined
+                const { before } = await setOfferingVisibility({ data: { accessToken, id: current.id, visibility } })
+                setMsg(visibilityNote(current.title, before, visibility, hasWebsite))
+              }, 'Could not change who can see it')
+            }
+          />
+
           <div className="nx-off-session-list">
             <h3 style={{ margin: 0 }}>Sessions</h3>
             {currentSessions.length === 0 ? (
@@ -374,7 +394,6 @@ function OfferingsPage() {
             <div className="nx-more-carousel" role="tablist" aria-label="Offering tools">
               {(
                 [
-                  ['share', 'Share link'],
                   ['plans', 'Plans'],
                   ['sections', 'Sections'],
                   ['session', 'Add session'],
@@ -392,17 +411,6 @@ function OfferingsPage() {
                 </button>
               ))}
             </div>
-
-            {detailTool === 'share' && (
-              <div role="tabpanel" aria-label="Share link">
-                <p className="nx-panel-muted">
-                  Share link:{' '}
-                  <a href={linkMap.get(current.id)} style={{ color: 'var(--nx-accent-deep)' }}>
-                    {linkMap.get(current.id)}
-                  </a>
-                </p>
-              </div>
-            )}
 
             {detailTool === 'plans' && (
               <div className="nx-form-grid" role="tabpanel" aria-label="Plans">
@@ -644,6 +652,9 @@ function OfferingCard(props: {
       <div className="nx-off-card-body">
         <div className="nx-off-card-tags">
           <span className="nx-off-tag">{format.join(' · ')}</span>
+          <span className="nx-off-tag nx-off-seen" data-seen={o.visibility}>
+            {VISIBILITY[o.visibility].label}
+          </span>
           {o.offering_code && <span className="nx-off-code">{o.offering_code}</span>}
         </div>
         <h3>{o.title}</h3>

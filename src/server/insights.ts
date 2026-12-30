@@ -114,10 +114,11 @@ Write for a busy person. Keep it short and easy to scan: short paragraphs, or li
 
 const ACTION_PROMPT = `You never change or send anything yourself. You propose, the owner sees a card with a button, and it only happens when they press it. So write "I can" or "Here is", never "I created", "I removed" or "I sent".
 Reply with one compact JSON object only, no markdown:
-{"reply":"plain text for the owner","edits":null,"createOffering":null,"removeOfferings":null,"email":null,"choices":null,"places":null}
+{"reply":"plain text for the owner","edits":null,"createOffering":null,"shareOffering":null,"removeOfferings":null,"email":null,"choices":null,"places":null}
 reply: for a question, the full answer. With a proposal, one short sentence. Never put the website draft, empty arrays or this schema in reply.
 choices: up to 4 short answers the owner can tap, written as the owner would say them. Use them when you need a decision, instead of asking an open question. Otherwise null.
-createOffering: {title, description, kind (class, session, meeting, program, other), isOneToOne, mode (onsite or online), place, onlineUrl}. Use this business's existing offerings as the guide for kind, place and wording. Prices are added later as plans, so do not promise one. Do not invent an online URL. If mode is online and no URL was given, leave createOffering null and ask for the URL.
+createOffering: {title, description, kind (class, session, meeting, program, other), isOneToOne, mode (onsite or online), place, onlineUrl}. Use this business's existing offerings as the guide for kind, place and wording. If they do not say what it should be, choose one that fits this business and is not there yet, and fill in every field yourself. Do not ask: they see it and can change it before it is saved. Prices are added later as plans, so do not promise one. mode is onsite unless they asked for online. Do not invent an online URL. If mode is online and no URL was given, leave createOffering null and ask for the URL.
+shareOffering: [{title, to}] when they ask to show, hide, publish or unpublish an offering. to is public (anyone, and on the website), private (only people with the link) or draft (only the owner). "Hide it", "unpublish it" and "nobody should see it" mean draft. A new offering is saved as a draft and the owner is asked about this afterwards, so never set it together with createOffering.
 removeOfferings: exact titles, only when the owner asks to remove offerings. Never guess which one: ask with choices.
 email: {subject, body, to} when they ask for an email or reminder to people. body is plain text that starts with "Hi {{name}}," and uses {{name}} for the person. to is a list of full names from the data, or ["everyone"], or [] if they did not say who.
 places: only when the owner attached files. A place id from the list for each file, in order.
@@ -325,7 +326,7 @@ async function* answerOwner(
       completionOpts,
     )
     const next = parseAssistantPayload(repaired.content)
-    if (next.ok && (next.reply || next.edits || next.createOffering || next.removeOfferings || next.email)) {
+    if (next.ok && (next.reply || next.edits || next.createOffering || next.shareOffering || next.removeOfferings || next.email)) {
       parsed = next
     }
   }
@@ -337,6 +338,7 @@ async function* answerOwner(
     blob,
     clients: ownerClients,
     createOffering: parsed.createOffering,
+    shareOffering: parsed.shareOffering,
     namedForRemoval: removing ? offeringsNamedIn(lastAsk, offerings) : [],
     removeOfferings: parsed.removeOfferings,
     email: parsed.email,
@@ -357,7 +359,7 @@ async function* answerOwner(
     choices = SITE_PALETTES.map((p) => `Use the ${p.name} colours`)
   }
   reply = replyForActions(reply || (actions.length || problems.length ? '' : ownerFacingReply('')), actions)
-  if (/\bpublish\b/i.test(lastAsk) && canEditSite) {
+  if (/\bpublish\b/i.test(lastAsk) && canEditSite && !actions.some((a) => a.kind === 'share-offering')) {
     problems.push('I did not publish. Your live site stays as it is until you publish from Website.')
     link = { to: '/storefront', label: 'Open Website' }
   }

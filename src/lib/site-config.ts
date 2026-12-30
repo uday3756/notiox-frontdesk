@@ -11,6 +11,7 @@
  *  2. Section / item ids are generated once and never re-derived from text.
  */
 
+import { isPublic } from '~/lib/offering-format'
 import type { OwnerOffering, OfferingKind } from '~/lib/types'
 
 /* ------------------------------------------------------------------ */
@@ -1514,7 +1515,8 @@ export function mergeFrontdeskOfferings(
   catalog: FrontdeskPlanCatalog = {},
 ): SiteConfig {
   const existing = new Map(site.offerings.map((item) => [item.id, item]))
-  const merged: SiteOffering[] = offerings.map((offering) => {
+  // Drafts and private offerings never reach the website, not even its draft.
+  const merged: SiteOffering[] = offerings.filter(isPublic).map((offering) => {
     const derived = offering.is_one_to_one ? '1v1' : siteKindForOffering(offering.kind)
     const prior = existing.get(offering.id)
     const kind = prior?.kind ?? derived

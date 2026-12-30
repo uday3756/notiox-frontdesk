@@ -9,6 +9,7 @@ import {
   type IntakeForm,
   type SessionNote,
 } from '~/lib/practice'
+import { isShared } from '~/lib/offering-format'
 import type { OwnerOffering, OwnerOfferingSession } from '~/lib/types'
 import { requireFeature, resolveDeskFromToken } from '~/server/desk-scope'
 import { mutateWorkspace, splitDoctorNotes, type WorkspaceBlob } from '~/server/fd-store'
@@ -367,7 +368,7 @@ async function publicOfferingPayload(doctor: {
 }, offeringId: string) {
   const { blob } = splitDoctorNotes(doctor.notes)
   const offering = (blob.offerings || []).find((row) => row.id === offeringId)
-  if (!offering) throw new Error('Offering not found')
+  if (!offering || !isShared(offering)) throw new Error('Offering not found')
   const planIds = new Set(
     (blob.offeringPlanLinks || []).filter((link) => link.offering_id === offering.id).map((link) => link.plan_id),
   )
@@ -428,7 +429,7 @@ export const submitPublicRequest = createServerFn({ method: 'POST' })
       const existing = (blob.bookings || []).find((row) => row.request_id === data.requestId)
       if (existing) return { result: existing, changed: false }
       const offering = (blob.offerings || []).find((row) => row.id === data.offeringId)
-      if (!offering) throw new Error('That offering is no longer available.')
+      if (!offering || !isShared(offering)) throw new Error('That offering is no longer available.')
       const planIds = (blob.offeringPlanLinks || [])
         .filter((link) => link.offering_id === offering.id)
         .map((link) => link.plan_id)

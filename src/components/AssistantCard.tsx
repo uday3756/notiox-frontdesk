@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
+import { CopyLink } from '~/components/CopyLink'
 import { useAssistantSession } from '~/components/AssistantSession'
+import { VISIBILITY } from '~/lib/offering-format'
 import type { UploadedMedia } from '~/lib/media-files'
 import { actionTitle, removalLines, type ActionCard, type AssistantLink } from '~/lib/assistant-actions'
 
@@ -76,7 +78,18 @@ function Details({ card }: { card: ActionCard }) {
           {[KIND[o.kind || 'class'], o.isOneToOne ? 'One to one' : 'Group', o.mode === 'online' ? o.onlineUrl : o.place || 'In person'].join(' · ')}
         </p>
         <p className="nx-ai-card-small">No price yet. Add one with a plan after you create it.</p>
+        <p className="nx-ai-card-small">It is saved as a draft. Only you can see it until you say so.</p>
       </>
+    )
+  }
+  if (action.kind === 'share-offering') {
+    if (action.to) return <p className="nx-ai-card-small">{VISIBILITY[action.to].hint}</p>
+    return (
+      <ul>
+        <li>Public: anyone can see it, and it can be on your website.</li>
+        <li>Private: only people with the link.</li>
+        <li>Skip: it stays a draft that only you can see.</li>
+      </ul>
     )
   }
   if (action.kind === 'remove-offering') {
@@ -127,7 +140,8 @@ function Details({ card }: { card: ActionCard }) {
 }
 
 const YES = {
-  'create-offering': 'Create',
+  'create-offering': 'Create draft',
+  'share-offering': 'Change it',
   'remove-offering': 'Remove',
   'edit-site': 'Put it in my draft',
   'place-media': 'Put it there',
@@ -136,11 +150,14 @@ const YES = {
 
 const BUSY = {
   'create-offering': 'Creating…',
+  'share-offering': 'Changing it…',
   'remove-offering': 'Removing…',
   'edit-site': 'Changing your draft…',
   'place-media': 'Putting it there…',
   'draft-email': 'Opening…',
 } as const
+
+const SHARE = { draft: 'Back to draft', private: 'Make it private', public: 'Make it public' } as const
 
 /** One proposal. Nothing happens until the owner presses the first button. */
 export function AssistantCard({ card, onOpen }: { card: ActionCard; onOpen: () => void }) {
@@ -149,6 +166,8 @@ export function AssistantCard({ card, onOpen }: { card: ActionCard; onOpen: () =
   const open = status === 'waiting' || status === 'failed' || status === 'running'
   const running = status === 'running'
   const title = actionTitle(action)
+  const asking = action.kind === 'share-offering' && !action.to ? action : null
+  const yes = action.kind === 'share-offering' && action.to ? SHARE[action.to] : YES[action.kind]
 
   return (
     <article className="nx-ai-card" data-status={status} aria-label={title}>
@@ -167,12 +186,21 @@ export function AssistantCard({ card, onOpen }: { card: ActionCard; onOpen: () =
             className={`nx-btn ${action.kind === 'remove-offering' ? 'nx-btn-danger' : 'nx-btn-primary'}`}
             disabled={running}
             onClick={() => {
-              session.approve(card)
+              session.approve(asking ? { ...card, action: { ...asking, to: 'public' } } : card)
               if (action.kind === 'draft-email') onOpen()
             }}
           >
-            {running ? BUSY[action.kind] : status === 'failed' ? 'Try again' : YES[action.kind]}
+            {running ? BUSY[action.kind] : status === 'failed' ? 'Try again' : asking ? SHARE.public : yes}
           </button>
+          {asking ? (
+            <button
+              type="button"
+              className="nx-btn nx-btn-ghost"
+              onClick={() => session.approve({ ...card, action: { ...asking, to: 'private' } })}
+            >
+              Private, by link
+            </button>
+          ) : null}
           {action.kind === 'create-offering' ? (
             <button
               type="button"
@@ -187,11 +215,12 @@ export function AssistantCard({ card, onOpen }: { card: ActionCard; onOpen: () =
             </button>
           ) : null}
           <button type="button" className="nx-btn nx-btn-ghost" disabled={running} onClick={() => session.decline(card)}>
-            {card.placed ? 'Leave it there' : 'Not now'}
+            {card.placed ? 'Leave it there' : asking ? 'Skip' : 'Not now'}
           </button>
         </div>
       ) : card.link || (status === 'done' && card.placed) ? (
         <div className="nx-ai-card-row">
+          {card.url ? <CopyLink url={card.url} /> : null}
           {card.link ? <AssistantLinkButton link={card.link} onOpen={onOpen} /> : null}
           {status === 'done' && card.placed ? (
             <button type="button" className="nx-btn nx-btn-ghost" onClick={() => session.moveIt(card)}>
