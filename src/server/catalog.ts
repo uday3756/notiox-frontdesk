@@ -10,7 +10,7 @@ import type {
   OwnerOfferingSession,
   OwnerPlan,
 } from '~/lib/types'
-import { loadWorkspace, MAX_GALLERY, saveWorkspacePatch, splitDoctorNotes } from '~/server/fd-store'
+import { loadWorkspace, saveWorkspacePatch, splitDoctorNotes } from '~/server/fd-store'
 import {
   decodeGoogleOAuthState,
   encodeGoogleOAuthState,
@@ -21,6 +21,7 @@ import {
   upsertGoogleEvent,
 } from '~/server/google-calendar'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
+import { offeringInput, planPriceInput } from '~/server/offering-input'
 import { deleteToBin, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { sendMail } from '~/server/smtp'
@@ -46,23 +47,6 @@ function catalogFrom(blob: {
 }
 
 const visibilityInput = z.enum(['draft', 'private', 'public'])
-
-/** Empty string clears the field; undefined leaves it as it was. */
-const optionalText = z.string().max(2000).optional()
-
-const optionalDate = z
-  .string()
-  .regex(/^(\d{4}-\d{2}-\d{2})?$/, 'Dates must be YYYY-MM-DD')
-  .optional()
-
-const planPriceInput = z.object({
-  amount: z.number().finite().nonnegative(),
-  currency: z
-    .string()
-    .trim()
-    .regex(/^[A-Za-z]{3}$/, 'Currency must be a 3-letter code such as INR')
-    .transform((c) => c.toUpperCase()),
-})
 
 export const listOfferings = createServerFn({ method: 'POST' })
   .validator(tokenInput)
@@ -91,21 +75,10 @@ export const listOfferings = createServerFn({ method: 'POST' })
 
 export const upsertOffering = createServerFn({ method: 'POST' })
   .validator(
-    tokenInput.extend({
+    offeringInput.extend({
+      ...tokenInput.shape,
       id: z.string().optional(),
-      title: z.string().min(1),
-      description: z.string().optional(),
-      kind: z.enum(['class', 'session', 'meeting', 'program', 'other']).default('class'),
-      imageUrl: optionalText,
-      galleryUrls: z.array(z.string().max(2000)).max(MAX_GALLERY).optional(),
-      isOneToOne: z.boolean().optional(),
-      mode: z.enum(['onsite', 'online']).optional(),
-      place: optionalText,
-      onlineUrl: optionalText,
-      offeringCode: z.string().max(64).optional(),
-      startsOn: optionalDate,
-      endsOn: optionalDate,
-      term: z.enum(['monthly', 'fixed', '']).optional(),
+      newId: z.uuid().optional(),
       visibility: visibilityInput.optional(),
     }),
   )

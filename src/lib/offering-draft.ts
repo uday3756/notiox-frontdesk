@@ -3,6 +3,8 @@
  * form, changing page or reloading does not lose what the owner typed.
  */
 
+import type { IdeaPart, OfferingIdea } from '~/lib/offering-idea'
+
 const PREFIX = 'fd-offering-draft:'
 
 type Stored<T> = {
@@ -13,6 +15,18 @@ type Stored<T> = {
 
 export const offeringDraftKey = (userId: string, offeringId: string | null) =>
   `${PREFIX}${userId}:${offeringId ?? 'new'}`
+
+/** The sentence box on the Offerings page: what was typed, and the offering it became. */
+export type KeptIdea = {
+  /** Id it is saved under, so pressing twice makes one offering. */
+  id: string
+  words: string
+  idea: OfferingIdea | null
+  guessed: IdeaPart[]
+  note: string
+}
+
+export const ideaDraftKey = (userId: string) => offeringDraftKey(userId, 'idea')
 
 /** Null when there is no draft, or the offering was saved elsewhere since it was typed. */
 export function loadOfferingDraft<T>(key: string, base: string): T | null {

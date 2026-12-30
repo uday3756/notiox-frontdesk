@@ -1,20 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AssistantCard, AssistantLinkButton, FileThumb } from '~/components/AssistantCard'
 import { MAX_FILES, useAssistantSession, type ChatTurn } from '~/components/AssistantSession'
+import { IconButton, SpeakButton, VoiceBar } from '~/components/VoiceControls'
 import { useVoice } from '~/components/useVoice'
 import { ASSISTANT_STEPS, suggestionsFor } from '~/lib/assistant-actions'
 import { MEDIA_PICK } from '~/lib/media-files'
 import { progressWords } from '~/lib/media-upload'
-
-function IconButton({ label, children, ...rest }: { label: string; children: ReactNode; disabled?: boolean; pressed?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className="nx-ai-icon" aria-label={label} title={label} aria-pressed={rest.pressed} disabled={rest.disabled} onClick={rest.onClick}>
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        {children}
-      </svg>
-    </button>
-  )
-}
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
@@ -307,26 +298,7 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
           }}
         />
         {recording ? (
-          <div className="nx-ai-voice" role="status">
-            <span className="nx-ai-voice-dot" style={{ transform: `scale(${1 + voice.level})` }} aria-hidden />
-            <span className="nx-ai-voice-words">
-              {voice.state === 'starting'
-                ? 'Allow the microphone to start'
-                : voice.state === 'writing'
-                  ? 'Writing it down…'
-                  : `Listening ${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, '0')}`}
-            </span>
-            {voice.state === 'writing' ? null : (
-              <button type="button" className="nx-btn nx-btn-ghost" onClick={voice.cancel}>
-                Cancel
-              </button>
-            )}
-            {voice.state === 'listening' ? (
-              <button type="button" className="nx-btn nx-btn-primary" onClick={voice.done}>
-                Done
-              </button>
-            ) : null}
-          </div>
+          <VoiceBar voice={voice} />
         ) : (
           <div className="nx-ai-tools">
             <input
@@ -346,10 +318,7 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
               <circle cx="9" cy="10" r="1.6" />
               <path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" />
             </IconButton>
-            <IconButton label="Speak" onClick={() => void voice.start()}>
-              <rect x="9" y="3.5" width="6" height="11" rx="3" />
-              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5" />
-            </IconButton>
+            <SpeakButton voice={voice} />
             <span className="nx-ai-tools-gap" />
             {busy ? (
               <button type="button" className="nx-btn nx-btn-ghost" onClick={session.stop}>

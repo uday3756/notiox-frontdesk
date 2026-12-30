@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router'
 import { CopyLink } from '~/components/CopyLink'
 import { useAssistantSession } from '~/components/AssistantSession'
-import { VISIBILITY } from '~/lib/offering-format'
+import { formatPlanPrice, VISIBILITY } from '~/lib/offering-format'
+import { fullIdea, listWords, PART_WORDS, stillToAdd, whenWords } from '~/lib/offering-idea'
 import type { UploadedMedia } from '~/lib/media-files'
 import { actionTitle, removalLines, type ActionCard, type AssistantLink } from '~/lib/assistant-actions'
 
@@ -69,15 +70,22 @@ function Details({ card }: { card: ActionCard }) {
   const { action } = card
   if (action.kind === 'place-media') return <PlaceDetails card={card} />
   if (action.kind === 'create-offering') {
-    const o = action.offering
+    const o = fullIdea(action.offering)
+    const missing = stillToAdd(o)
+    const guessed = action.guessed ?? []
     return (
       <>
         {o.imageUrl ? <FileThumb media={{ type: 'image', url: o.imageUrl, name: 'cover' }} /> : null}
         {o.description ? <p>{o.description}</p> : null}
-        <p className="nx-ai-card-small">
-          {[KIND[o.kind || 'class'], o.isOneToOne ? 'One to one' : 'Group', o.mode === 'online' ? o.onlineUrl : o.place || 'In person'].join(' · ')}
-        </p>
-        <p className="nx-ai-card-small">No price yet. Add one with a plan after you create it.</p>
+        <ul>
+          {o.price ? <li>{`${formatPlanPrice(o.price)}${{ whole: '', session: ' per session', month: ' per month' }[o.priceFor]}`}</li> : null}
+          <li>
+            {[KIND[o.kind], o.isOneToOne ? 'One to one' : 'Group', o.mode === 'online' ? ['Online', o.onlineUrl].filter(Boolean).join(', ') : o.place || 'In person'].join(' · ')}
+          </li>
+          {whenWords(o) ? <li>{whenWords(o)}</li> : null}
+        </ul>
+        {guessed.length ? <p className="nx-ai-card-small">My guess: {listWords(guessed.map((part) => PART_WORDS[part]))}.</p> : null}
+        {missing.length ? <p className="nx-ai-card-small">Still to add: {listWords(missing)}. You can do that now or later.</p> : null}
         <p className="nx-ai-card-small">It is saved as a draft. Only you can see it until you say so.</p>
       </>
     )

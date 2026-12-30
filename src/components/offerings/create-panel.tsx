@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { WhenFields } from '~/components/offerings/when-fields'
 import { IMAGE_PICK } from '~/lib/media-files'
 import { uploadMedia } from '~/lib/media-upload'
 import { clearOfferingDraft, loadOfferingDraft, saveOfferingDraft } from '~/lib/offering-draft'
-import { formatPlanPrice, isHttpUrl } from '~/lib/offering-format'
+import { formatPlanPrice, isHttpUrl, MAX_GALLERY } from '~/lib/offering-format'
+import { ideaPlanName, ideaTerm, sessionTimes, usualCurrency, whenWords, type DayTime, type OfferingIdea } from '~/lib/offering-idea'
 import { getAccessToken } from '~/lib/session'
 import type { OfferingKind, OfferingMode, OfferingTerm, OfferingVisibility, OwnerOffering, OwnerPlan } from '~/lib/types'
 import {
@@ -38,15 +40,13 @@ const STEP_PROMPTS: Record<Step, { question: string; hint: string }> = {
   },
   Schedule: {
     question: 'When does it run?',
-    hint: 'All optional. Leave the end date empty for an open-ended monthly offering.',
+    hint: 'All optional. Leave the last day empty when it has no end.',
   },
   Review: {
     question: 'Review and save',
     hint: 'Check everything below. Use Edit to jump back to a step.',
   },
 }
-
-const MAX_GALLERY = 5
 
 export const TERM_LABELS: Record<OfferingTerm, string> = {
   monthly: 'Monthly recurring',
@@ -76,6 +76,9 @@ type FormValues = {
   term: OfferingTerm | null
   startsOn: string
   endsOn: string
+  /** Weekdays and times the first sessions are made from. New offerings only. */
+  times: DayTime[]
+  minutes: number
   planIds: string[]
   planName: string
   planAmount: string
@@ -87,7 +90,7 @@ type FormDraft = FormValues & {
   planCurrency: string
   /** Plans attached when the form was opened, to tell the owner's own changes apart. */
   basePlanIds: string[]
-  /** The assistant filled this in, and the owner has not left the form since. */
+  /** The assistant filled this in. */
   byAssistant?: boolean
 }
 
@@ -118,12 +121,29 @@ function savedValues(editing: OwnerOffering | null, planIds: string[]): FormValu
     term: editing?.term ?? null,
     startsOn: editing?.starts_on ?? '',
     endsOn: editing?.ends_on ?? '',
+    times: [],
+    minutes: 60,
     planIds,
     planName: '',
     planAmount: '',
   }
 }
 
+/** What the sentence box filled in, for carrying on in this form. */
+export function ideaToForm(idea: OfferingIdea): Partial<FormDraft> {
+  const { price, priceFor: _for, planId, ...same } = idea
+  const { isOneToOne: oneToOne, ...values } = same
+  return {
+    ...values,
+    oneToOne,
+    term: ideaTerm(idea),
+    planIds: planId ? [planId] : [],
+    ...(price ? { planName: ideaPlanName(idea), planAmount: String(price.amount), planCurrency: price.currency } : {}),
+    step: 'Review',
+    furthest: STEPS.length - 1,
+    byAssistant: true,
+  }
+}
 
 export function OfferingCreatePanel(props: {
   editing: OwnerOffering | null
@@ -164,15 +184,19 @@ export function OfferingCreatePanel(props: {
   const [term, setTerm] = useState<OfferingTerm | null>(initial.term)
   const [startsOn, setStartsOn] = useState(initial.startsOn)
   const [endsOn, setEndsOn] = useState(initial.endsOn)
+  const [times, setTimes] = useState(initial.times)
+  const [minutes, setMinutes] = useState(initial.minutes)
   const [planIds, setPlanIds] = useState<string[]>(draft ? mergePlanIds(draft, saved.planIds) : saved.planIds)
   const [newPlanOpen, setNewPlanOpen] = useState(props.plans.length === 0 || Boolean(initial.planName))
   const [planName, setPlanName] = useState(initial.planName)
   const [planAmount, setPlanAmount] = useState(initial.planAmount)
   const [planCurrency, setPlanCurrency] = useState(
-    draft?.planCurrency ?? props.plans[0]?.price.currency ?? 'INR',
+    draft?.planCurrency ?? usualCurrency(props.plans),
   )
   const [uploading, setUploading] = useState<'cover' | 'gallery' | null>(null)
   const [busy, setBusy] = useState(false)
+  /** Pressing twice after a dropped connection still makes one offering. */
+  const [newId] = useState(() => crypto.randomUUID())
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const coverRef = useRef<HTMLInputElement>(null)
@@ -201,6 +225,8 @@ export function OfferingCreatePanel(props: {
     term,
     startsOn,
     endsOn,
+    times,
+    minutes,
     planIds,
     planName,
     planAmount,
@@ -223,8 +249,8 @@ export function OfferingCreatePanel(props: {
   const stepError: Partial<Record<Step, string | null>> = {
     Title: title.trim() ? null : 'Add a title.',
     Format:
-      mode === 'online' && !isHttpUrl(onlineUrl.trim())
-        ? 'Online offerings need a valid online URL starting with http:// or https://.'
+      mode === 'online' && onlineUrl.trim() && !isHttpUrl(onlineUrl.trim())
+        ? 'The online link has to start with https://. You can also leave it empty for now.'
         : null,
     Schedule:
       startsOn && endsOn && endsOn < startsOn ? 'End date must be on or after the start date.' : null,
@@ -247,6 +273,13 @@ export function OfferingCreatePanel(props: {
     setStep(target)
     setFurthest((f) => Math.max(f, targetIndex))
   }
+
+  // A price typed for a new offering counts, whether or not its own button was pressed.
+  const typedAmount = planAmount.trim() ? Number(planAmount) : NaN
+  const typedPlan =
+    !editing && planName.trim() && typedAmount >= 0 && /^[A-Za-z]{3}$/.test(planCurrency.trim())
+      ? { name: planName.trim(), price: { amount: typedAmount, currency: planCurrency.trim() } }
+      : undefined
 
   const uploadImage = async (file: File) => (await uploadMedia(file, { imagesOnly: true })).url
 
@@ -327,7 +360,9 @@ export function OfferingCreatePanel(props: {
       const result = await upsertOffering({
         data: {
           accessToken,
-          id: editing?.id,
+          ...(editing
+            ? { id: editing.id }
+            : { newId, planIds: planIds.filter((id) => props.plans.some((p) => p.id === id)), newPlan: typedPlan, sessions: sessionTimes({ startsOn, endsOn, times, minutes }) }),
           title,
           description: description || undefined,
           kind,
@@ -344,18 +379,15 @@ export function OfferingCreatePanel(props: {
           visibility,
         },
       })
-      const offeringId = result.offering.id
-      const before = new Set(props.editingPlanIds)
-      const after = new Set(planIds.filter((id) => props.plans.some((p) => p.id === id)))
-      // Each call rewrites the workspace blob, so these must run one at a time.
-      for (const planId of after) {
-        if (!before.has(planId)) {
-          await linkPlanToOffering({ data: { accessToken, offeringId, planId } })
+      if (editing) {
+        const before = new Set(props.editingPlanIds)
+        const after = new Set(planIds.filter((id) => props.plans.some((p) => p.id === id)))
+        // Each call rewrites the workspace blob, so these must run one at a time.
+        for (const planId of after) {
+          if (!before.has(planId)) await linkPlanToOffering({ data: { accessToken, offeringId: editing.id, planId } })
         }
-      }
-      for (const planId of before) {
-        if (!after.has(planId)) {
-          await unlinkPlanFromOffering({ data: { accessToken, offeringId, planId } })
+        for (const planId of before) {
+          if (!after.has(planId)) await unlinkPlanFromOffering({ data: { accessToken, offeringId: editing.id, planId } })
         }
       }
       clearOfferingDraft(draftKey)
@@ -380,7 +412,7 @@ export function OfferingCreatePanel(props: {
   const nextLabel =
     (step === 'Images' && !imageUrl && gallery.length === 0) ||
     (step === 'Description' && !description.trim()) ||
-    (step === 'Prices & plans' && planIds.length === 0)
+    (step === 'Prices & plans' && planIds.length === 0 && !typedPlan)
       ? 'Skip for now'
       : 'Next'
   const prompt = STEP_PROMPTS[step]
@@ -399,7 +431,7 @@ export function OfferingCreatePanel(props: {
       {draft && changed && (
         <div className="nx-wizard-note nx-wizard-kept" role="status">
           <span>
-            {draft.byAssistant ? 'The assistant filled this in. Check each step before you save it.' : 'We kept what you typed last time.'}
+            {draft.byAssistant ? 'This is filled in for you. Check it, then save it.' : 'We kept what you typed last time.'}
           </span>
           <button
             type="button"
@@ -652,7 +684,15 @@ export function OfferingCreatePanel(props: {
                       {busy ? 'Creating…' : 'Create & attach plan'}
                     </button>
                     {props.plans.length > 0 && (
-                      <button type="button" className="nx-btn nx-btn-ghost" onClick={() => setNewPlanOpen(false)}>
+                      <button
+                        type="button"
+                        className="nx-btn nx-btn-ghost"
+                        onClick={() => {
+                          setPlanName('')
+                          setPlanAmount('')
+                          setNewPlanOpen(false)
+                        }}
+                      >
                         Cancel
                       </button>
                     )}
@@ -742,10 +782,9 @@ export function OfferingCreatePanel(props: {
                   placeholder="https://meet.example.com/your-room"
                   value={onlineUrl}
                   onChange={(e) => setOnlineUrl(e.target.value)}
-                  required
                 />
                 <p className="nx-panel-muted" style={{ margin: '0.3rem 0 0' }}>
-                  Only you and booked clients see this link.
+                  Only you and booked clients see this link. You can add it later.
                 </p>
               </div>
             )}
@@ -770,33 +809,17 @@ export function OfferingCreatePanel(props: {
                 ))}
               </div>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-              <div>
-                <label className="nx-label" htmlFor="offStarts">
-                  Start date
-                </label>
-                <input
-                  id="offStarts"
-                  className="nx-input"
-                  type="date"
-                  value={startsOn}
-                  onChange={(e) => setStartsOn(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="nx-label" htmlFor="offEnds">
-                  End date
-                </label>
-                <input
-                  id="offEnds"
-                  className="nx-input"
-                  type="date"
-                  min={startsOn || undefined}
-                  value={endsOn}
-                  onChange={(e) => setEndsOn(e.target.value)}
-                />
-              </div>
-            </div>
+            <WhenFields
+              idPrefix="off"
+              sessions={!editing}
+              value={{ startsOn, endsOn, times, minutes }}
+              onChange={(change) => {
+                if (change.startsOn !== undefined) setStartsOn(change.startsOn)
+                if (change.endsOn !== undefined) setEndsOn(change.endsOn)
+                if (change.times) setTimes(change.times)
+                if (change.minutes) setMinutes(change.minutes)
+              }}
+            />
           </>
         )}
 
@@ -821,16 +844,18 @@ export function OfferingCreatePanel(props: {
               {description || '—'}
             </ReviewRow>
             <ReviewRow label="Prices & plans" onEdit={() => goTo('Prices & plans')}>
-              {selectedPlans.length
-                ? selectedPlans.map((p) => `${p.name} (${formatPlanPrice(p.price)})`).join(', ')
-                : 'None attached'}
+              {[...selectedPlans, ...(typedPlan ? [typedPlan] : [])].map((p) => `${p.name} (${formatPlanPrice(p.price)})`).join(', ') || 'None attached'}
             </ReviewRow>
             <ReviewRow label="Format" onEdit={() => goTo('Format')}>
-              {oneToOne ? '1:1' : 'Group'} · {mode === 'onsite' ? `Onsite${place ? ` · ${place}` : ''}` : `Online · ${onlineUrl || '—'}`}
+              {oneToOne ? '1:1' : 'Group'} · {mode === 'onsite' ? `Onsite${place ? ` · ${place}` : ''}` : `Online${onlineUrl.trim() ? ` · ${onlineUrl}` : ', no link yet'}`}
             </ReviewRow>
             <ReviewRow label="Schedule" onEdit={() => goTo('Schedule')}>
               {term ? TERM_LABELS[term] : 'No term'}
-              {startsOn || endsOn ? ` · ${startsOn || '—'} to ${endsOn || 'open-ended'}` : ''}
+              {times.length && startsOn
+                ? ` · ${whenWords({ startsOn, endsOn, times, minutes })}`
+                : startsOn || endsOn
+                  ? ` · ${startsOn || '—'} to ${endsOn || 'open-ended'}`
+                  : ''}
             </ReviewRow>
           </dl>
         )}
