@@ -99,6 +99,7 @@ export function QuickActions() {
   const closeTimer = useRef<number | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const pointerType = useRef('mouse')
+  const refocusing = useRef(false)
 
   const ready = features.status === 'ready' || features.status === 'error'
   const actions = ACTIONS.filter((a) => !ready || features.isEnabled(a.feature))
@@ -119,7 +120,9 @@ export function QuickActions() {
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
         setOpen(false)
+        refocusing.current = true
         rootRef.current?.querySelector<HTMLButtonElement>('.nx-qa-fab')?.focus()
+        refocusing.current = false
       }
     }
     function onDown(e: PointerEvent) {
@@ -146,9 +149,17 @@ export function QuickActions() {
     <div
       ref={rootRef}
       className={`nx-qa${open ? ' nx-qa-open' : ''}`}
-      onMouseEnter={show}
-      onMouseLeave={hideSoon}
-      onFocus={show}
+      // A tap also fires hover and focus events first. Opening on those would let the
+      // tap's own click close the menu again, so only a real mouse or the keyboard counts.
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') show()
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') hideSoon()
+      }}
+      onFocus={(e) => {
+        if (!refocusing.current && e.target.matches(':focus-visible')) show()
+      }}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hideSoon()
       }}

@@ -8,6 +8,7 @@ import {
   moveItem,
   newId,
   reindexPages,
+  SECTION_LABELS,
   sortedPages,
   uniquePageSlug,
   type Page,
@@ -260,6 +261,9 @@ export function StorefrontBuilder(props: BuilderProps) {
   }
 
   function removeSection(id: string) {
+    const section = activePage.sections.find((s) => s.id === id)
+    if (!section) return
+    if (!window.confirm(`Delete the “${SECTION_LABELS[section.type]}” section from “${activePage.title}”?`)) return
     patchSections(
       activePage.slug,
       activePage.sections.filter((s) => s.id !== id),

@@ -25,6 +25,7 @@ import {
   markActivity,
   setStoredMode,
 } from '~/lib/device'
+import { clearAllOfferingDrafts } from '~/lib/offering-draft'
 import { getAccessToken, signOutHere, signOutOwner } from '~/lib/session'
 
 type DeskContextValue = {
@@ -41,6 +42,7 @@ type DeskContextValue = {
 const DeskContext = createContext<DeskContextValue | null>(null)
 
 export async function lockDesk() {
+  clearAllOfferingDrafts()
   await signOutHere()
   // A full load drops everything the previous person had on screen.
   window.location.replace('/lock')
@@ -106,6 +108,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const leave = useCallback(async () => {
     if (shared) return lockDesk()
+    clearAllOfferingDrafts()
     if (role === 'staff') await signOutHere()
     else await signOutOwner()
     await navigate({ to: '/login' })
