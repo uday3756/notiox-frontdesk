@@ -4,7 +4,8 @@ import { AppShell } from '~/components/AppShell'
 import { useBin } from '~/components/BinProvider'
 import { FeatureGate } from '~/components/FeatureGate'
 import { MoreToggle } from '~/components/MoreToggle'
-import { KIND_LABELS, OfferingCreatePanel, TERM_LABELS } from '~/components/offerings/create-panel'
+import { ideaToForm, KIND_LABELS, OfferingCreatePanel, TERM_LABELS } from '~/components/offerings/create-panel'
+import { OfferingFromWords } from '~/components/offerings/from-words'
 import { WhoCanSee } from '~/components/offerings/who-can-see'
 import { RowMenu } from '~/components/RowMenu'
 import { PlansPanel } from '~/components/offerings/plans-panel'
@@ -12,7 +13,7 @@ import type { OfferingQuickAction } from '~/components/CreateMenu'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { audienceLabels } from '~/lib/audience'
-import { clearOfferingDraft, offeringDraftKey } from '~/lib/offering-draft'
+import { clearOfferingDraft, hasOfferingDraft, ideaDraftKey, offeringDraftKey, saveOfferingDraft } from '~/lib/offering-draft'
 import { formatPlanPrice, VISIBILITY, visibilityNote } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
 import type { OwnerOffering, OwnerPlan } from '~/lib/types'
@@ -54,6 +55,8 @@ function OfferingsPage() {
   /** null = closed, 'new' = creating, otherwise the id being edited. */
   const [panel, setPanel] = useState<'new' | string | null>(null)
   const [panelKey, setPanelKey] = useState(0)
+  /** Goes up each time the owner asks for a new offering, which brings the sentence box up fresh. */
+  const [describe, setDescribe] = useState(0)
   const [sectionTitle, setSectionTitle] = useState('')
   const [sessionTitle, setSessionTitle] = useState('')
   const [sessionStart, setSessionStart] = useState('')
@@ -88,6 +91,20 @@ function OfferingsPage() {
     window.requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
+  function manage(offeringId: string) {
+    setActiveOffering(offeringId)
+    setDetailMore(false)
+    window.requestAnimationFrame(() => detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
+  function describeNew() {
+    setPanel(null)
+    setPlansOpen(false)
+    setMsg(null)
+    setDescribe((n) => n + 1)
+    window.requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
   function openPlans(focusNew: boolean) {
     setPlansOpen(true)
     if (focusNew) setPlanFocusKey((k) => k + 1)
@@ -110,7 +127,7 @@ function OfferingsPage() {
 
   useEffect(() => {
     if (!quickAction) return
-    if (quickAction === 'create-offering') openPanel('new')
+    if (quickAction === 'create-offering') describeNew()
     else openPlans(quickAction === 'create-plan')
     void navigate({ to: '/offerings', search: {}, replace: true })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -218,7 +235,7 @@ function OfferingsPage() {
       <header className="nx-page-header nx-animate-in">
         <div>
           <h1 className="font-display">Offerings</h1>
-          <p>Your classes, programs, and sessions. Open one to manage it, or start a new offering.</p>
+          <p>Describe a new one in a sentence, or pick one to change.</p>
         </div>
         <div className="nx-page-actions">
           <button
@@ -240,9 +257,6 @@ function OfferingsPage() {
           >
             Bin
           </button>
-          <button type="button" className="nx-btn nx-btn-primary" onClick={() => openPanel('new')}>
-            New offering
-          </button>
         </div>
       </header>
       {msg && <p className="nx-panel-muted">{msg}</p>}
@@ -262,7 +276,7 @@ function OfferingsPage() {
                   setMsg(
                     editing
                       ? `Your changes to “${editing.title}” are kept. Tap Edit to carry on.`
-                      : 'What you typed is kept. Tap New offering to carry on.',
+                      : 'What you typed is kept. Tap “Fill it in myself” to carry on.',
                   )
                 }
               }}
@@ -285,6 +299,26 @@ function OfferingsPage() {
             />
           </div>
         )}
+        {!panel && (
+          <OfferingFromWords
+            key={`${userId}:${describe}`}
+            draftKey={ideaDraftKey(userId)}
+            plans={plans}
+            hasWebsite={hasWebsite}
+            googleConnected={data.google.connected}
+            arrived={describe > 0}
+            onByHand={() => openPanel('new')}
+            onAllDetails={(idea) => {
+              const key = draftKeyFor(null)
+              if (hasOfferingDraft(key) && !confirm('You have an unfinished offering in the form. Replace it with this one?')) return
+              saveOfferingDraft(key, '', ideaToForm(idea))
+              clearOfferingDraft(ideaDraftKey(userId))
+              openPanel('new')
+            }}
+            onSaved={state.reload}
+            onOpen={manage}
+          />
+        )}
       </div>
 
       {!panel && (
@@ -306,13 +340,7 @@ function OfferingsPage() {
               plans={plansFor(o.id)}
               selected={o.id === currentId}
               busy={busy}
-              onManage={() => {
-                setActiveOffering(o.id)
-                setDetailMore(false)
-                window.requestAnimationFrame(() =>
-                  detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-                )
-              }}
+              onManage={() => manage(o.id)}
               onEdit={() => openPanel(o)}
               onRemove={() => {
                 void remove((accessToken) => deleteOffering({ data: { accessToken, id: o.id } }))
@@ -320,10 +348,10 @@ function OfferingsPage() {
             />
           ))}
           <li>
-            <button type="button" className="nx-off-card nx-off-card-add" onClick={() => openPanel('new')}>
+            <button type="button" className="nx-off-card nx-off-card-add" onClick={describeNew}>
               <span aria-hidden>+</span>
               <strong>New offering</strong>
-              <small>Images, title, description, prices and plans, one step at a time.</small>
+              <small>Say it in one sentence. I fill in the rest.</small>
             </button>
           </li>
         </ul>
@@ -349,7 +377,7 @@ function OfferingsPage() {
               <h2 className="nx-panel-title">{current.title}</h2>
               <p className="nx-panel-muted">
                 {current.mode === 'online' ? (
-                  <>Online{current.online_url ? ` · ${current.online_url}` : ''}</>
+                  <>Online · {current.online_url || 'no link yet, add it with Edit'}</>
                 ) : (
                   <>Onsite{current.place ? ` · ${current.place}` : ''}</>
                 )}

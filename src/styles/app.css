@@ -951,6 +951,300 @@ code {
   margin-bottom: 1.25rem;
 }
 
+/* One sentence in, a filled-in offering out */
+.nx-idea {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.nx-idea-box {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.nx-idea-box > label {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.nx-idea-write {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 1.1rem;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 1.4rem;
+  background: var(--nx-panel);
+  box-shadow: inset 0 1px 0 var(--glass-edge), 0 8px 22px rgba(3, 49, 46, 0.1);
+}
+
+.nx-idea-write:focus-within {
+  border-color: var(--nx-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--nx-accent) 28%, transparent);
+}
+
+.nx-idea-write textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.6rem 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--nx-ink);
+  font: inherit;
+  font-size: 1.05rem;
+  line-height: 1.5;
+  resize: none;
+}
+
+.nx-idea-write textarea::placeholder {
+  color: var(--nx-muted);
+}
+
+.nx-idea-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.nx-idea-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  color: var(--nx-muted);
+  font-size: 0.9rem;
+}
+
+.nx-idea-under p {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.nx-idea-under .nx-off-link {
+  min-height: 2.75rem;
+}
+
+.nx-idea .nx-idea-error {
+  margin: 0;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.75rem;
+  background: var(--t-rose);
+  color: var(--t-rose-ink);
+  font-weight: 600;
+}
+
+.nx-idea-card,
+.nx-idea-done {
+  outline: 0;
+  scroll-margin: 5rem 0 6rem;
+}
+
+.nx-idea-card {
+  display: grid;
+  gap: 1rem;
+  container-type: inline-size;
+}
+
+/* A mark makes its label taller. This keeps the fields beside it in line. */
+.nx-idea-card .nx-label {
+  display: flex;
+  align-items: center;
+  min-height: 1.6rem;
+}
+
+.nx-idea .nx-btn,
+.nx-idea .nx-ai-icon,
+.nx-idea .nx-input,
+.nx-idea .nx-select {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+
+.nx-idea-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.nx-idea-head h2,
+.nx-idea-done h2,
+.nx-idea-done p,
+.nx-idea-go p,
+.nx-idea-photo span,
+.nx-when-sum {
+  margin: 0;
+}
+
+.nx-idea-note {
+  margin: 0;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.75rem;
+  background: var(--t-amber);
+  color: var(--t-amber-ink);
+  font-size: 0.9rem;
+}
+
+.nx-idea-cols {
+  display: grid;
+  gap: 1rem 2rem;
+}
+
+.nx-idea-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1rem;
+}
+
+@container (min-width: 460px) {
+  .nx-idea-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 860px) {
+  .nx-idea-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.nx-idea-grid > * {
+  min-width: 0;
+}
+
+.nx-idea-wide {
+  grid-column: 1 / -1;
+}
+
+.nx-idea-wide > .nx-panel-muted {
+  margin: 0.35rem 0 0;
+}
+
+.nx-idea-mark {
+  display: inline-block;
+  margin-left: 0.3rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--t-violet);
+  color: var(--t-violet-ink);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.nx-idea-mark[data-is='add'] {
+  background: var(--t-amber);
+  color: var(--t-amber-ink);
+}
+
+.nx-idea-pick,
+.nx-when-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.nx-idea-wide > .nx-idea-pick {
+  margin-top: 0.55rem;
+}
+
+.nx-idea-pick .nx-chip,
+.nx-when-days .nx-chip {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.nx-idea-price {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem minmax(8rem, 0.7fr);
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.nx-when {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.nx-when-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.75rem 1.25rem;
+}
+
+.nx-idea-photo,
+.nx-idea-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.nx-idea-photo img {
+  width: 4.5rem;
+  height: 3.2rem;
+  object-fit: cover;
+  border-radius: 0.6rem;
+}
+
+.nx-idea-done {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.nx-idea-done > div {
+  display: grid;
+  flex: 1;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.nx-idea-done > img {
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .nx-idea-write {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.5rem 0.6rem 0.6rem;
+  }
+
+  .nx-idea-write textarea {
+    min-height: 3.9rem;
+    padding: 0.5rem 0.4rem 0;
+  }
+
+  .nx-idea-tools {
+    justify-content: space-between;
+  }
+
+  .nx-idea-price {
+    grid-template-columns: minmax(0, 1fr) 6rem;
+  }
+
+  .nx-idea-price > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .nx-idea-go .nx-btn {
+    flex: 1 1 9rem;
+  }
+}
+
 .nx-off-section {
   margin-bottom: 1.25rem;
 }

@@ -1,5 +1,8 @@
 import type { OwnerPlanPrice, OfferingVisibility } from '~/lib/types'
 
+/** Photos besides the cover. */
+export const MAX_GALLERY = 5
+
 export function formatPlanPrice(price: OwnerPlanPrice) {
   try {
     return new Intl.NumberFormat(undefined, {

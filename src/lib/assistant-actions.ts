@@ -2,10 +2,9 @@ import { BIN_DAYS, type BinItem } from '~/lib/bin'
 import { bookingStatus, type Booking } from '~/lib/desk'
 import type { MediaPlace, Placed } from '~/lib/media-places'
 import type { UploadedMedia } from '~/lib/media-files'
+import type { IdeaPart, OfferingIdea } from '~/lib/offering-idea'
 import type { SiteConfig } from '~/lib/site-config'
 import type {
-  OfferingKind,
-  OfferingMode,
   OfferingVisibility,
   OwnerOffering,
   OwnerOfferingSection,
@@ -16,17 +15,7 @@ import type {
  * What the assistant may propose. The assistant never does any of these itself: the owner sees a
  * card for each one, and it only runs when they press the button.
  */
-export type OfferingFields = {
-  title: string
-  description?: string
-  kind?: OfferingKind
-  isOneToOne?: boolean
-  mode?: OfferingMode
-  place?: string
-  onlineUrl?: string
-  /** Cover photo the owner attached. */
-  imageUrl?: string
-}
+export type OfferingFields = Partial<OfferingIdea> & { title: string }
 
 /** Website edits as the model wrote them. They are checked each time they are applied. */
 export type SiteEdits = { [key: string]: Json }
@@ -36,7 +25,7 @@ type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 export type RemovalImpact = { sections: number; sessions: number; bookings: number; inGoogle: boolean }
 
 export type AssistantAction =
-  | { kind: 'create-offering'; id: string; offering: OfferingFields }
+  | { kind: 'create-offering'; id: string; offering: OfferingFields; guessed?: IdeaPart[] }
   | {
       kind: 'share-offering'
       offeringId: string
@@ -331,8 +320,17 @@ export function turnForModel(turn: { content: string; cards?: ActionCard[]; file
     return `${turn.content.slice(0, 3500)}\n[Attached: ${turn.files.map((f) => `${f.type === 'video' ? 'video' : 'photo'} “${f.name}”`).join(', ')}]`
   }
   if (!turn.cards?.length) return turn.content
-  const cards = turn.cards.map((c) => `[Card: ${actionTitle(c.action)}. Status: ${STATUS_WORDS[c.status]}.]`)
-  return `${turn.content.slice(0, 3000)}\n${cards.join('\n')}`
+  const cards = turn.cards.map((c) => `[Card: ${actionTitle(c.action)}. Status: ${STATUS_WORDS[c.status]}.${filledIn(c.action)}]`)
+  return `${turn.content.slice(0, 2200)}\n${cards.join('\n')}`
+}
+
+const HAD = ' It had: '
+
+/** What was on the card, so “make it 4,000” can be answered with the whole offering again. */
+function filledIn(action: AssistantAction) {
+  if (action.kind !== 'create-offering') return ''
+  const { imageUrl: _cover, planId: _plan, description, ...offering } = action.offering
+  return HAD + JSON.stringify({ ...offering, ...(description ? { description: description.slice(0, 600) } : {}) })
 }
 
 const FILL_THE_CARD =
@@ -340,10 +338,11 @@ const FILL_THE_CARD =
 
 /** What the model had filled in to get a card with this note. */
 function filledFor(note: string): Record<string, unknown> {
+  const had = note.split(HAD)[1]
+  if (had?.endsWith('}]')) return { createOffering: JSON.parse(had.slice(0, -1)) }
   const title = note.match(/“(.+)”/)?.[1]
   if (/^\[Card: Email draft: /.test(note)) return { email: { subject: note.match(/^\[Card: Email draft: (.*)\. Status: /)?.[1] ?? '' } }
   if (!title) return {}
-  if (/^\[Card: Create /.test(note)) return { createOffering: { title } }
   if (/^\[Card: Remove /.test(note)) return { removeOfferings: [title] }
   if (/^\[Card: Bring back /.test(note)) return { bringBack: [title] }
   const to = note.match(/^\[Card: (?:Turn|Make) .*” (?:back into a )?(draft|private|public)\. /)?.[1]
@@ -369,7 +368,7 @@ export function inReplyFormat<T extends { role: string; content: string }>(turns
     const answer = { reply, ...nothing, ...Object.assign({}, ...filled), ...(removed.length ? { removeOfferings: removed } : {}) }
     return [
       ...(reply.trim() ? [{ role: 'assistant' as const, content: JSON.stringify(answer) }] : []),
-      ...(cards.length ? [{ role: 'system' as const, content: cards.join('\n') }] : []),
+      ...(cards.length ? [{ role: 'system' as const, content: cards.map((c) => c.replace(/ It had: .*/, ']')).join('\n') }] : []),
     ]
   })
 }

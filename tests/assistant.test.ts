@@ -1,11 +1,13 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AssistantAction, AssistantEvent, AssistantReply } from '~/lib/assistant-actions'
+import { ideaToSave } from '~/lib/offering-idea'
 import { startFrontDesk } from './helpers/front-desk'
 import { startPretendServices } from './helpers/pretend-services'
 
 vi.mock('@tanstack/react-start', () => import('./helpers/server-functions'))
 const { askAssistant } = await import('~/server/insights')
 const { runAssistantAction } = await import('~/server/assistant-actions')
+const { listOfferings } = await import('~/server/catalog')
 const { claimsItIsDone, inReplyFormat, offeringsNamedIn, replyForActions, turnForModel } = await import('~/lib/assistant-actions')
 
 let desk: Awaited<ReturnType<typeof startFrontDesk>>
@@ -143,11 +145,29 @@ describe('creating an offering', () => {
     expect(await titles()).toEqual(['Sleep Reset', 'Focus Sprint', 'Parent Workshop'])
   })
 
-  it('asks for the link instead of proposing an online one without it', async () => {
+  it('proposes an online one without its link, never one the AI made up', async () => {
     const { accessToken } = await owner()
-    const res = await ask(accessToken, 'Create an online class', { reply: 'Ok.', createOffering: { title: 'Zoom', mode: 'online' } })
-    expect(res.actions).toEqual([])
-    expect(res.reply).toContain('I need the online link')
+    const res = await ask(accessToken, 'Create an online class', { reply: 'Ok.', createOffering: { title: 'Evening class', mode: 'online', onlineUrl: 'https://zoom.us/j/made-up' } })
+    expect(res.actions[0]).toMatchObject({ kind: 'create-offering', offering: { mode: 'online', onlineUrl: '' } })
+  })
+
+  it('takes the price and times from the owner’s words, and remembers them for a change', async () => {
+    const { accessToken } = await owner()
+    const words = 'Create Sleep Reset, 4 weeks, online, Tuesdays 7pm, ₹3,000'
+    const wrote = { title: 'Sleep Reset', mode: 'online', price: { amount: 3000, currency: 'INR' }, times: [{ day: 'tue', at: '19:00' }], weeks: 4 }
+    const [action] = (await ask(accessToken, words, { reply: 'Here it is.', createOffering: wrote })).actions
+    if (action?.kind !== 'create-offering') throw new Error('no card')
+    expect(action.guessed).toEqual(expect.arrayContaining(['start', 'length']))
+    expect(services.state.asked.at(-1)!.map((m) => m.content).join()).toContain('Do not ask for what is missing')
+
+    const [reply] = inReplyFormat([{ role: 'assistant', content: turnForModel({ content: 'Here it is.', cards: [{ id: '1', action, status: 'waiting' }] }) }])
+    expect(JSON.parse(reply!.content).createOffering).toMatchObject({ title: 'Sleep Reset', price: { amount: 3000 }, times: wrote.times })
+
+    await run(accessToken, { ...action, offering: ideaToSave(action.offering) } as unknown as AssistantAction)
+    const made = await listOfferings({ data: { accessToken } } as any)
+    expect(made.plans.map((p) => [p.name, p.price.amount])).toEqual([['Sleep Reset', 3000]])
+    expect(made.sessions.filter((s) => s.offering_id === action.id).map((s) => s.title)).toEqual(['Session 1', 'Session 2', 'Session 3', 'Session 4'])
+    expect(made.offerings[0]).toMatchObject({ title: 'Sleep Reset', visibility: 'draft' })
   })
 })
 

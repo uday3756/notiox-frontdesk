@@ -1,3 +1,4 @@
+import { MAX_GALLERY } from '~/lib/offering-format'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
   AssignmentStatus,
@@ -24,7 +25,6 @@ import type { SetAsideOffering } from '~/lib/site-config'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 
 const MARKER = '__nxfd__'
-export const MAX_GALLERY = 5
 
 export type WorkspaceBlob = {
   topics: OwnerTopic[]
