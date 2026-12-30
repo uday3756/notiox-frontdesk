@@ -66,19 +66,15 @@ export const env = {
   supabaseServiceKey: () => read('SUPABASE_SERVICE_ROLE_KEY'),
   supabaseAuthRedirect: () =>
     envSoft('SUPABASE_AUTH_REDIRECT_URL') || `${envSoft('APP_URL', 'http://localhost:3000')}/auth/callback`,
-  smtpHost: () => read('SMTP_HOST'),
-  smtpPort: () => Number(envSoft('SMTP_PORT', '587')) || 587,
-  smtpSecure: () => envSoft('SMTP_SECURE') === 'true',
+  /** The NotioX mailbox every email is sent through (unless an owner saved their own). */
+  smtpHost: () => read('SMTP_HOST') || 'smtp.hostinger.com',
+  smtpPort: () => Number(envSoft('SMTP_PORT')) || 465,
   smtpUser: () => read('SMTP_USER'),
   smtpPass: () => read('SMTP_PASS'),
-  smtpFrom: () => envSoft('SMTP_FROM') || envSoft('SMTP_USER'),
   smtpTestTo: () => read('SMTP_TEST_TO'),
-  resendApiKey: () => read('RESEND_API_KEY'),
-  resendFrom: () =>
-    envSoft('RESEND_FROM') ||
-    (envSoft('RESEND_FROM_EMAIL')
-      ? `Front Desk <${envSoft('RESEND_FROM_EMAIL')}>`
-      : 'Front Desk <no-reply@notiolive.com>'),
+  /** The sender people see. Empty means the mailbox itself. */
+  mailFrom: (kind: 'accounts' | 'updates') =>
+    envSoft(kind === 'accounts' ? 'MAIL_FROM_ACCOUNTS' : 'MAIL_FROM_UPDATES'),
   /** OpenAI-compatible (Groq free tier: https://api.groq.com/openai/v1/chat/completions) */
   aiApiKey: () => read('AI_API_KEY') || read('GROQ_API_KEY') || read('OPENAI_API_KEY'),
   /** Accepts either a base URL (…/openai/v1) or the full chat-completions endpoint. */

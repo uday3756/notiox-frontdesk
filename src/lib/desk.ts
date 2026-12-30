@@ -130,7 +130,7 @@ export const SESSION_GRACE_MS = 24 * 60 * 60_000
 export const DESK_HOME = '/book'
 
 const DESK_PATHS = [DESK_HOME, '/bookings', '/clients', '/tasks']
-const PUBLIC_PATHS = ['/login', '/lock', '/o', '/auth', '/request', '/visit', '/intake', '/pay']
+const PUBLIC_PATHS = ['/login', '/lock', '/o', '/auth', '/request', '/visit', '/intake', '/pay', '/unsubscribe']
 
 function under(pathname: string, prefixes: string[]) {
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`))

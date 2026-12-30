@@ -32,13 +32,17 @@ npm run dev
 
 App defaults to **http://localhost:3000**.
 
-Without Supabase keys the UI cannot load owner data. Email sends via Resend from `no-reply@notiolive.com` when `RESEND_API_KEY` is set. Stripe stays placeholder without keys.
+Without Supabase keys the UI cannot load owner data. Email is sent by NotioX through its own mailbox when `SMTP_PASS` is set, and not at all without it. Stripe stays placeholder without keys.
 
 ## Email
 
-- **Platform send** — Resend from `Front Desk <no-reply@notiolive.com>` (`RESEND_API_KEY` server-only).
-- **Mailbox** (`/settings`) — optional personal SMTP (Gmail app password).
-- **Email** (`/email`) — generate HTML with AI, edit it, then test and send. `/email/studio` redirects here. Optional `AI_API_KEY` (Groq).
+- **Sender** — every email leaves through `sendMail` in `src/server/smtp.ts` as NotioX, signed in as `notiohelp@notiolive.com` (`SMTP_*`, server-only). `MAIL_FROM_ACCOUNTS` is the sender of codes and welcome emails, `MAIL_FROM_UPDATES` of campaigns.
+- **Mailbox** (`/settings`) — an owner can send from their own mailbox instead (Gmail app password).
+- **Email** (`/email`) — generate HTML with AI, edit it, then test and send. Sending runs in small batches and can be carried on later. `MAIL_CAMPAIGN_DAILY_CAP` limits campaign emails in 24 hours, for all owners and the back office together. `/email/studio` redirects here. Optional `AI_API_KEY` (Groq).
+- **Opt-out** (`/unsubscribe`) — the link in every campaign email. People who used it are skipped.
+- **Forgot password** (`/auth/forgot`) — a 6-digit code, for owners and working staff only.
+- These need `supabase/migrations/20261230120000_mail_campaigns.sql`. The same file is in the back office repository: run it once.
+- **Tests** — `npm test`. They use a pretend mail server and database, so nothing is sent.
 
 ## Migrations
 

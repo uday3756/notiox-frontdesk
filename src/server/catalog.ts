@@ -22,7 +22,7 @@ import {
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 import { writeOwnerOffering } from '~/server/offering-write'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
-import { sendMailSmtp } from '~/server/smtp'
+import { sendMail } from '~/server/smtp'
 
 const tokenInput = z.object({
   accessToken: z.string().min(10).optional(),
@@ -490,10 +490,11 @@ export const testPlatformMail = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
     await resolveOwnerFromToken(data.accessToken)
-    return sendMailSmtp({
+    return sendMail({
+      from: 'help',
       to: data.to,
       subject: 'Front Desk mail test',
-      html: '<p>Resend is connected. You can send campaign and offering links from Front Desk.</p>',
-      text: 'Resend is connected. You can send campaign and offering links from Front Desk.',
+      html: '<p>Email works. You can send campaigns and offering links from Front Desk.</p>',
+      text: 'Email works. You can send campaigns and offering links from Front Desk.',
     })
   })

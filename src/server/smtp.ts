@@ -1,22 +1,213 @@
+import { createHash } from 'node:crypto'
+import type { Readable } from 'node:stream'
 import nodemailer from 'nodemailer'
 import { env } from '~/lib/env'
 import type { OwnerSmtpConfig } from '~/lib/types'
 
-export type SmtpSendResult = {
-  ok: boolean
-  id?: string
-  error?: string
-  demo?: boolean
-  sent?: number
-  skipped?: number
+/** Every NotioX email is signed in as this one mailbox, whichever sender people see. */
+export const MAIL_ADDRESS = 'notiohelp@notiolive.com'
+
+/** accounts: welcome and codes. updates: campaigns and news. help: everything else. */
+export type MailFrom = 'help' | 'accounts' | 'updates'
+
+export type Mail = {
+  /** One person per message, so nobody sees another person's address. */
+  to: string
+  subject: string
+  html: string
+  text?: string
+  /** The same key gives the same message id, so mail apps can fold a repeat. */
+  key?: string
+  /** Where "stop these emails" goes. Also gives mail apps their own opt-out button. */
+  stopUrl?: string
 }
 
+/**
+ * Why an email did not go out:
+ * - setup: no mailbox is set up
+ * - address: the server refused this one person, others can still be sent
+ * - mailbox: the server refused us or could not be reached, so stop
+ * - unsure: the line dropped after the message went over, so it may have arrived
+ */
+export type MailProblem = 'setup' | 'address' | 'mailbox' | 'unsure'
+export type MailResult =
+  | { ok: true; id: string }
+  | { ok: false; why: MailProblem; error: string }
+
+type Account = { host: string; port: number; user: string; pass: string; secure: boolean }
+
+/** Gmail shows app passwords in groups of four with spaces. */
 function sanitizePass(pass: string) {
   return pass.replace(/\s+/g, '')
 }
 
+function bareAddress(value: string) {
+  return value.match(/[^\s<>"',;@]+@[^\s<>"',;@]+\.[^\s<>"',;@]+/)?.[0].toLowerCase() ?? null
+}
+
+const domainOf = (address: string) => address.slice(address.lastIndexOf('@') + 1)
+
 export function smtpConfigured(cfg?: OwnerSmtpConfig | null) {
   return Boolean(cfg?.host && cfg?.user && cfg?.pass)
+}
+
+function notioxAccount(): Account | null {
+  const pass = env.smtpPass()?.trim()
+  if (!pass) return null
+  const port = env.smtpPort()
+  return { host: env.smtpHost(), port, secure: port === 465, user: env.smtpUser() || MAIL_ADDRESS, pass }
+}
+
+/** A sender from the settings counts only when it is on the mailbox's own domain. */
+function notioxSender(from: MailFrom) {
+  const wanted = from === 'help' ? null : bareAddress(env.mailFrom(from))
+  return wanted && domainOf(wanted) === domainOf(MAIL_ADDRESS) ? wanted : MAIL_ADDRESS
+}
+
+type SmtpError = Error & { code?: string; command?: string; response?: string; responseCode?: number }
+
+/** Tell "this person's address is bad" apart from "we are being refused". */
+function refusedPerson(err: SmtpError) {
+  if (err.command !== 'RCPT TO' || !err.responseCode) return false
+  const status = err.response?.match(/^\d{3}[ -][245]\.(\d{1,3})\.(\d{1,3})\b/)
+  // x.1 is a bad address and x.2 a bad mailbox, except x.1.7 and x.1.8, which are about the sender.
+  if (status) return status[1] === '2' || (status[1] === '1' && status[2] !== '7' && status[2] !== '8')
+  return [550, 551, 552, 553].includes(err.responseCode)
+}
+
+function explain(err: SmtpError, handedOver: boolean): { why: MailProblem; error: string } {
+  if (err.code === 'EAUTH') return { why: 'mailbox', error: 'The mail server refused the mailbox sign-in.' }
+  if (refusedPerson(err)) {
+    return { why: 'address', error: `The mail server refused this address (${err.responseCode}).` }
+  }
+  if (err.responseCode) {
+    return { why: 'mailbox', error: `The mail server refused to send the email (${err.responseCode}).` }
+  }
+  if (handedOver) {
+    return { why: 'unsure', error: 'The connection dropped while sending, so the email may or may not have arrived.' }
+  }
+  return { why: 'mailbox', error: 'The mail server could not be reached.' }
+}
+
+export type Mailbox = {
+  /** Whose mailbox this is. Only the NotioX one counts towards the daily limit. */
+  via: 'notiox' | 'own'
+  /** Send one email. Never throws: callers decide what a failure means. */
+  send: (mail: Mail) => Promise<MailResult>
+  close: () => void
+}
+
+/**
+ * Open a mailbox to send one or more emails over one connection. The owner's own
+ * mailbox is used when it is saved in Settings, otherwise the shared NotioX one.
+ */
+export function openMailbox(opts: { from: MailFrom; own?: OwnerSmtpConfig | null }): Mailbox {
+  const own = smtpConfigured(opts.own) ? opts.own! : null
+  const via = own ? 'own' : 'notiox'
+  const account = own ? { ...own, port: own.port || 587, pass: sanitizePass(own.pass) } : notioxAccount()
+  if (!account) {
+    return {
+      via,
+      send: async (mail) => {
+        console.warn(`[Email] SMTP_PASS is not set. Not sent: "${mail.subject}".`)
+        return { ok: false, why: 'setup', error: 'Email is not set up yet (SMTP_PASS is missing).' }
+      },
+      close: () => undefined,
+    }
+  }
+
+  const secure = account.secure || account.port === 465
+  const settings = {
+    host: account.host,
+    port: account.port,
+    secure,
+    // Never send the NotioX password over an unprotected line (local tests aside).
+    requireTLS: !own && !secure && account.host !== '127.0.0.1',
+    auth: { user: account.user, pass: account.pass },
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+    pool: true as const,
+    maxConnections: 1,
+    // The library would otherwise send a message again by itself when the line drops.
+    maxRequeues: 0,
+  }
+  const transport = nodemailer.createTransport(settings)
+
+  // Remember each message's content stream: once the server starts reading it, it may have the email.
+  let content: Readable | null = null
+  transport.use('stream', (mail, done) => {
+    mail.message.processFunc((stream) => (content = stream))
+    done()
+  })
+
+  let sender: string | { name: string; address: string } = own
+    ? own.from || own.user
+    : { name: 'NotioX', address: notioxSender(opts.from) }
+
+  async function attempt(mail: Mail) {
+    content = null
+    const info = await transport.sendMail({
+      from: sender,
+      to: mail.to,
+      subject: mail.subject.replace(/\s+/g, ' ').trim(),
+      html: mail.html,
+      text: mail.text,
+      messageId: mail.key
+        ? `<${createHash('sha256').update(mail.key).digest('hex').slice(0, 32)}@notiolive.com>`
+        : undefined,
+      headers: mail.stopUrl
+        ? { 'List-Unsubscribe': `<${mail.stopUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+        : undefined,
+    })
+    return { ok: true as const, id: info.messageId }
+  }
+
+  return {
+    via,
+    async send(mail) {
+      if (!/^[^\s@,;<>"]+@[^\s@,;<>"]+$/.test(mail.to.trim())) {
+        return { ok: false, why: 'address', error: 'That is not a full email address.' }
+      }
+      for (;;) {
+        try {
+          return await attempt({ ...mail, to: mail.to.trim() })
+        } catch (e) {
+          const err = e as SmtpError
+          // A sender name that was never created is refused before anything is accepted,
+          // so sending once more from the mailbox itself cannot reach anybody twice.
+          if (
+            err.command === 'MAIL FROM' &&
+            err.responseCode &&
+            typeof sender === 'object' &&
+            sender.address !== MAIL_ADDRESS
+          ) {
+            console.warn(`[Email] The mail server refused the sender ${sender.address}. Using ${MAIL_ADDRESS}.`)
+            sender = { ...sender, address: MAIL_ADDRESS }
+            continue
+          }
+          const handedOver = (content as Readable | null)?.readableDidRead === true
+          const problem = explain(err, handedOver)
+          console.error(`[Email] Not sent (${err.responseCode ?? err.code ?? 'unknown'}): "${mail.subject}"`)
+          return { ok: false, ...problem }
+        }
+      }
+    },
+    close: () => transport.close(),
+  }
+}
+
+/** Send one email and close the connection. Never throws. */
+export async function sendMail(
+  mail: Mail & { from: MailFrom; own?: OwnerSmtpConfig | null },
+): Promise<MailResult> {
+  const { from, own, ...message } = mail
+  const mailbox = openMailbox({ from, own })
+  try {
+    return await mailbox.send(message)
+  } finally {
+    mailbox.close()
+  }
 }
 
 export function publicSmtp(cfg?: OwnerSmtpConfig | null) {
@@ -33,160 +224,6 @@ export function publicSmtp(cfg?: OwnerSmtpConfig | null) {
     from,
     hasPass,
     configured: Boolean(host && user && hasPass),
-  }
-}
-
-function envSmtp(): OwnerSmtpConfig | null {
-  const host = env.smtpHost()
-  const user = env.smtpUser()
-  const pass = env.smtpPass()
-  if (!host || !user || !pass) return null
-  const port = env.smtpPort()
-  return {
-    host,
-    port,
-    secure: env.smtpSecure() || port === 465,
-    user,
-    pass,
-    from: env.smtpFrom() || user,
-  }
-}
-
-function resolveAccount(override?: OwnerSmtpConfig | null): OwnerSmtpConfig | null {
-  if (smtpConfigured(override)) return override!
-  return envSmtp()
-}
-
-async function sendViaResend(opts: {
-  to: string[]
-  subject: string
-  html: string
-  text?: string
-}): Promise<SmtpSendResult> {
-  const key = env.resendApiKey()
-  if (!key) {
-    return { ok: false, error: 'RESEND_API_KEY missing' }
-  }
-  const from = env.resendFrom()
-  let sent = 0
-  const ids: string[] = []
-  try {
-    for (const to of opts.to) {
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-          'User-Agent': 'notiox-frontdesk/1.0',
-        },
-        body: JSON.stringify({
-          from,
-          to: [to],
-          subject: opts.subject,
-          html: opts.html,
-          text: opts.text,
-        }),
-      })
-      const body = (await res.json().catch(() => ({}))) as { id?: string; message?: string; name?: string }
-      if (!res.ok) {
-        return {
-          ok: false,
-          sent,
-          error: body.message || body.name || `Resend ${res.status}`,
-        }
-      }
-      sent += 1
-      if (body.id) ids.push(body.id)
-      if (opts.to.length > 1) await new Promise((r) => setTimeout(r, 120))
-    }
-    return { ok: true, id: ids[0], sent, skipped: opts.to.length - sent }
-  } catch (e) {
-    return {
-      ok: false,
-      sent,
-      error: e instanceof Error ? e.message : 'Resend send failed',
-    }
-  }
-}
-
-function transporter(cfg: OwnerSmtpConfig) {
-  const port = cfg.port || 587
-  return nodemailer.createTransport({
-    host: cfg.host,
-    port,
-    secure: cfg.secure || port === 465,
-    auth: {
-      user: cfg.user,
-      pass: sanitizePass(cfg.pass),
-    },
-  })
-}
-
-/**
- * Send mail: Resend (platform no-reply) first, then owner/env SMTP, else simulate.
- */
-export async function sendMailSmtp(opts: {
-  to: string | string[]
-  subject: string
-  html: string
-  text?: string
-  smtp?: OwnerSmtpConfig | null
-}): Promise<SmtpSendResult> {
-  const recipients = (Array.isArray(opts.to) ? opts.to : [opts.to])
-    .map((e) => e.trim())
-    .filter((e) => e.includes('@'))
-
-  if (!recipients.length) {
-    return { ok: false, error: 'No valid recipient emails' }
-  }
-
-  if (env.resendApiKey()) {
-    return sendViaResend({
-      to: recipients,
-      subject: opts.subject,
-      html: opts.html,
-      text: opts.text,
-    })
-  }
-
-  const account = resolveAccount(opts.smtp)
-  if (!account) {
-    return {
-      ok: true,
-      demo: true,
-      id: `sim_${Date.now()}`,
-      sent: 0,
-      skipped: recipients.length,
-      error:
-        'Mail not configured — simulated send. Platform Resend key or an owner mailbox in Settings is required.',
-    }
-  }
-
-  const from = account.from || account.user
-  const mailer = transporter(account)
-  let sent = 0
-  const ids: string[] = []
-
-  try {
-    for (const to of recipients) {
-      const info = await mailer.sendMail({
-        from,
-        to,
-        subject: opts.subject,
-        html: opts.html,
-        text: opts.text,
-      })
-      sent += 1
-      if (info.messageId) ids.push(info.messageId)
-      if (recipients.length > 1) await new Promise((r) => setTimeout(r, 180))
-    }
-    return { ok: true, id: ids[0], sent, skipped: recipients.length - sent }
-  } catch (e) {
-    return {
-      ok: false,
-      sent,
-      error: e instanceof Error ? e.message : 'SMTP send failed',
-    }
   }
 }
 

@@ -66,12 +66,19 @@ export function mediaBlocksHtml(media: EmailMedia): string {
   return parts.join('\n')
 }
 
+/** Put a person's name where the text says {{name}}, or "there" when we don't know it. */
+export function fillName(text: string, name: string | null | undefined, as: 'plain' | 'html' = 'plain') {
+  const shown = (name || '').replace(/\s+/g, ' ').trim() || 'there'
+  return text.replace(/\{\{\s*name\s*\}\}/gi, () => (as === 'html' ? escapeHtml(shown) : shown))
+}
+
 export function wrapCampaignHtml(opts: {
   brand: string
-  subject: string
   bodyHtml: string
   extraContent?: string
   media?: EmailMedia
+  /** This person's own opt-out link. */
+  stopUrl: string
 }): string {
   const extra = opts.extraContent?.trim()
     ? `<hr style="margin:24px 0;border:none;border-top:1px solid #e5e7eb"/><div style="color:#475569;font-size:14px">${opts.extraContent}</div>`
@@ -81,12 +88,12 @@ export function wrapCampaignHtml(opts: {
 <html>
 <body style="margin:0;padding:20px;font-family:-apple-system,Segoe UI,sans-serif;background:#f8fafc;color:#0f172a">
   <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;padding:24px">
-    <div style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#0f766e;margin-bottom:8px">${escapeHtml(opts.brand)}</div>
-    <div style="font-size:13px;color:#64748b;margin-bottom:16px">Subject: <strong style="color:#0f172a">${escapeHtml(opts.subject || '(no subject)')}</strong></div>
+    <div style="font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#0f766e;margin-bottom:16px">${escapeHtml(opts.brand)}</div>
     <div>${opts.bodyHtml}</div>
     ${media}
     ${extra}
   </div>
+  <p style="max-width:560px;margin:16px auto 0;text-align:center;color:#64748b;font-size:12px;line-height:1.5">You get this because you are in touch with ${escapeHtml(opts.brand)}. <a href="${escapeHtml(opts.stopUrl)}" style="color:#64748b">Stop these emails</a></p>
 </body>
 </html>`
 }
