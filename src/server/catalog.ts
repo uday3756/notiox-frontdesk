@@ -20,7 +20,7 @@ import {
   upsertGoogleEvent,
 } from '~/server/google-calendar'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
-import { writeOwnerOffering } from '~/server/offering-write'
+import { removeOwnerOffering, writeOwnerOffering } from '~/server/offering-write'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { sendMail } from '~/server/smtp'
 
@@ -114,15 +114,7 @@ export const deleteOffering = createServerFn({ method: 'POST' })
   .validator(tokenInput.extend({ id: z.string().min(1) }))
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
-    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
-      offerings: (blob.offerings || []).filter((o) => o.id !== data.id),
-      offeringSections: (blob.offeringSections || []).filter((s) => s.offering_id !== data.id),
-      offeringSessions: (blob.offeringSessions || []).filter((s) => s.offering_id !== data.id),
-      offeringPlanLinks: (blob.offeringPlanLinks || []).filter((l) => l.offering_id !== data.id),
-    })
+    await removeOwnerOffering(data.accessToken, data.id)
     return { ok: true as const }
   })
 

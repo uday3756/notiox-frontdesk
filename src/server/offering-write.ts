@@ -6,6 +6,8 @@ import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope
 
 export type OfferingWrite = {
   id?: string
+  /** Id for a new offering. Sending the same one twice creates one offering. */
+  newId?: string
   title: string
   description?: string
   kind?: 'class' | 'session' | 'meeting' | 'program' | 'other'
@@ -38,6 +40,8 @@ export async function writeOwnerOffering(
   const idx = data.id ? offerings.findIndex((o) => o.id === data.id) : -1
   if (data.id && idx < 0) throw new Error('Offering not found')
   const prior = idx >= 0 ? offerings[idx]! : null
+  const already = data.newId ? offerings.find((o) => o.id === data.newId) : undefined
+  if (already) return { offering: already, url: offeringShareUrl(ctx.doctor.id, already.id) }
 
   const pick = (input: string | undefined, current: string | null | undefined) =>
     input === undefined ? (current ?? null) : input.trim() || null
@@ -83,9 +87,22 @@ export async function writeOwnerOffering(
     offering = { ...prior, ...fields }
     offerings[idx] = offering
   } else {
-    offering = { id: crypto.randomUUID(), owner_id: ctx.doctor.id, ...fields, created_at: now }
+    offering = { id: data.newId || crypto.randomUUID(), owner_id: ctx.doctor.id, ...fields, created_at: now }
     offerings.unshift(offering)
   }
   await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { offerings })
   return { offering, url: offeringShareUrl(ctx.doctor.id, offering.id) }
+}
+
+/** Removes an offering with its sections, sessions and plan links. The plans themselves stay. */
+export async function removeOwnerOffering(accessToken: string, id: string) {
+  const ctx = await resolveOwnerFromToken(accessToken)
+  const db = createOwnerSupabase(accessToken)
+  const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+  await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
+    offerings: (blob.offerings || []).filter((o) => o.id !== id),
+    offeringSections: (blob.offeringSections || []).filter((s) => s.offering_id !== id),
+    offeringSessions: (blob.offeringSessions || []).filter((s) => s.offering_id !== id),
+    offeringPlanLinks: (blob.offeringPlanLinks || []).filter((l) => l.offering_id !== id),
+  })
 }

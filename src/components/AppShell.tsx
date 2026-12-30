@@ -105,6 +105,7 @@ export function AppShell({
     >
       <DolphinMark size={30} />
       <span>Ask</span>
+      {assistant.unread ? <i className="nx-ask-dot" role="img" aria-label="New answer" /> : null}
     </button>
   )
 
@@ -154,11 +155,6 @@ export function AppShell({
         Skip to the page
       </a>
       <WaterScene />
-      {assistant.taskLabel ? (
-        <div className="nx-task-glass" role="status">
-          <span>{assistant.taskLabel}</span>
-        </div>
-      ) : null}
 
       <div className="nx-side-wrap">
         <div className="nx-side">
@@ -210,7 +206,12 @@ export function AppShell({
         {children}
       </main>
 
-      {canAsk ? <AssistantPanel /> : null}
+      {canAsk ? (
+        <AssistantPanel
+          screen={current?.key}
+          screenLabel={current ? (current.people ? people : current.label) : 'Front Desk'}
+        />
+      ) : null}
 
       <div ref={phoneRef}>
         <div className="nx-more-sheet" id="nx-more" hidden={!moreOpen}>

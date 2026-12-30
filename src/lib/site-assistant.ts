@@ -145,6 +145,8 @@ function sectionLabel(section: Section) {
 const SIZES = ['xs', 'sm', 'md', 'lg', 'xl', '2xl'] as const
 const HEIGHTS = ['sm', 'md', 'lg', 'full'] as const
 
+type TextKey = 'title' | 'heading' | 'subtitle' | 'subheading' | 'body' | 'description'
+
 function patchSection(section: Section, edit: Record<string, unknown>): Section {
   const patched = { ...section } as Section & {
     title?: string
@@ -158,18 +160,20 @@ function patchSection(section: Section, edit: Record<string, unknown>): Section 
     height?: string
     typography?: Section['typography']
   }
-  const title = shortText(edit.title, 120)
-  if (title && 'title' in patched) patched.title = title
-  const heading = shortText(edit.heading, 120)
-  if (heading && 'heading' in patched) patched.heading = heading
-  const subtitle = shortText(edit.subtitle, 240)
-  if (subtitle && 'subtitle' in patched) patched.subtitle = subtitle
-  const subheading = shortText(edit.subheading, 240)
-  if (subheading && 'subheading' in patched) patched.subheading = subheading
-  const body = shortText(edit.body, 600)
-  if (body && 'body' in patched) patched.body = body
-  const description = shortText(edit.description, 400)
-  if (description && 'description' in patched) patched.description = description
+  // Sections name the same line differently (a banner has a title, others a heading), so words
+  // sent under the other name still land instead of being dropped.
+  const put = (key: TextKey, other: TextKey, max: number) => {
+    const own = shortText(edit[key], max)
+    const borrowed = other in patched ? null : shortText(edit[other], max)
+    const words = own || borrowed
+    if (words && key in patched) patched[key] = words
+  }
+  put('title', 'heading', 120)
+  put('heading', 'title', 120)
+  put('subtitle', 'subheading', 240)
+  put('subheading', 'subtitle', 240)
+  put('body', 'description', 600)
+  put('description', 'body', 400)
   if (patched.type === 'imageCode' && typeof edit.code === 'string') {
     patched.code = edit.code.trim().slice(0, 4000)
   }

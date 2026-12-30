@@ -111,7 +111,10 @@ export async function writeDraft(
   return { ok: false, error: lastError }
 }
 
-/** Draft the assistant may edit. Creates nothing until a change is saved. */
+/**
+ * Draft the assistant may edit. Creates nothing until a change is saved. Fails when the host cannot
+ * be reached: a starter site in its place would be saved over the owner's real draft.
+ */
 export async function loadAssistantSite(
   doctor: {
     id: string
@@ -140,7 +143,7 @@ export async function loadAssistantSite(
   if (liveSite) {
     return { slug, site: sanitizeSiteConfig(liveSite, siteOptions), hadDraft: true, businessName, email }
   }
-  const remote = await getRemoteDraft(slug).catch(() => null)
+  const remote = await getRemoteDraft(slug)
   const base = remote ? sanitizeSiteConfig(remote, siteOptions) : defaultSiteConfig(siteOptions)
   const site = mergeFrontdeskOfferings(base, blob.offerings || [], businessName, planCatalog(blob))
   return { slug, site, hadDraft: Boolean(remote), businessName, email }
