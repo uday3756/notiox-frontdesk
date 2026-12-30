@@ -16,6 +16,14 @@ const input = z.object({
   brand: z.string().optional(),
 })
 
+type EmailTemplate = {
+  subject: string
+  html: string
+  source: 'llm' | 'local'
+  /** Why the starter template was used, when the AI failed. */
+  warning?: string
+}
+
 function localTemplate(data: z.infer<typeof input>, brand: string) {
   const toneLine =
     data.tone === 'professional'
@@ -80,7 +88,7 @@ Rules:
 
 export const generateEmailTemplate = createServerFn({ method: 'POST' })
   .validator(input)
-  .handler(async ({ data }) => {
+  .handler(async ({ data }): Promise<EmailTemplate & { ok: true }> => {
     if (!hasSupabase()) throw new Error('Supabase is not configured')
     const ctx = await resolveOwnerFromToken(data.accessToken)
     const brand = data.brand || ctx.owner.brand_name || ctx.owner.full_name || 'Front Desk'
