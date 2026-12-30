@@ -27,7 +27,7 @@ import type { InsightsCatalog, InsightsClient } from '~/lib/insights-stats'
 import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { resolveDeskFromToken } from '~/server/desk-scope'
 import { loadWorkspace } from '~/server/fd-store'
-import { writeOwnerOffering } from '~/server/offering-write'
+import { writeOwnerOffering, type OfferingWrite } from '~/server/offering-write'
 import { loadAssistantSite, saveAssistantDraft } from '~/server/assistant-site'
 import {
   createOwnerSupabase,
@@ -158,7 +158,12 @@ function businessBrief(input: {
   ].join('\n')
 }
 
-function offeringRequest(raw: unknown) {
+type OfferingRequest = Pick<
+  OfferingWrite,
+  'title' | 'description' | 'kind' | 'isOneToOne' | 'mode' | 'place' | 'onlineUrl'
+>
+
+function offeringRequest(raw: unknown): OfferingRequest | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const value = raw as Record<string, unknown>
   const title = typeof value.title === 'string' ? value.title.trim() : ''
@@ -181,6 +186,16 @@ function offeringRequest(raw: unknown) {
 
 function siteOptions(slug: string, businessName: string, email: string, timezone?: string) {
   return { ownerSlug: slug, businessName, contactEmail: email, timezone }
+}
+
+/** Every reply has text; the rest is set only when the assistant changed something. */
+type AssistantReply = {
+  reply: string
+  model: string
+  site?: SiteConfig
+  siteSaved?: boolean
+  siteNote?: string
+  createdOffering?: { id: string; title: string }
 }
 
 export const askAssistant = createServerFn({ method: 'POST' })
@@ -296,7 +311,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
       total: data.chatTurnCount ?? contextWindow.totalTurnCount,
       summaryIncluded: Boolean(earlierSummary),
     }
-    const withContext = <T extends Record<string, unknown>>(body: T) => ({ ...body, context: contextMeta })
+    const withContext = (body: AssistantReply) => ({ ...body, context: contextMeta })
 
     const messages = [
       ...systemMessages,
