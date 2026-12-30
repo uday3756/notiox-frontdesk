@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { openMailbox, sendMail } from '~/server/smtp'
-import { header, readable, startPretendMailServer, type Answer } from './helpers/pretend-mail-server'
+import { header, readable, startPretendMailServer, type Answer, type Stage } from './helpers/pretend-mail-server'
 
 const MAILBOX = 'notiohelp@notiolive.com'
 const PASS = `pretend-${Math.random().toString(36).slice(2)}`
@@ -55,32 +55,83 @@ describe('who an email is from', () => {
 })
 
 describe('a sender name that was not created yet', () => {
-  const notOwned: Answer = (stage, value) =>
-    stage === 'from' && value !== MAILBOX
-      ? `553 5.7.1 <${value}>: Sender address rejected: not owned by user ${MAILBOX}`
-      : undefined
+  const ALIAS = 'updates@notiolive.com'
+  const steps = ['from', 'to', 'data'] as const
+  const replies = [
+    `553 5.7.1 <${ALIAS}>: Sender address rejected: not owned by user ${MAILBOX}`,
+    '553 not owned by user',
+    '550 5.7.1 Sender not allowed',
+  ]
+  const cases = steps.flatMap((step) => replies.map((reply) => [step, reply] as const))
 
-  it('sends once more from the mailbox itself', async () => {
-    vi.stubEnv('MAIL_FROM_ACCOUNTS', 'accounts@notiolive.com')
-    server.answer(notOwned)
-    expect(await sendMail({ ...mail, from: 'accounts' })).toMatchObject({ ok: true })
+  /** Servers differ in the step where they refuse a sender. Also counts how often each one is tried. */
+  function refuseAlias(at: Stage, reply: string, person?: string) {
+    const tried: string[] = []
+    server.answer((stage, value) => {
+      if (stage === 'from') tried.push(value)
+      const refused = tried.at(-1) === ALIAS && (!person || value === person)
+      return stage === at && refused ? reply : undefined
+    })
+    return tried
+  }
+
+  beforeEach(() => void vi.stubEnv('MAIL_FROM_UPDATES', ALIAS))
+
+  it.each(cases)('refused at "%s" with "%s": sent once more from the mailbox', async (step, reply) => {
+    const tried = refuseAlias(step, reply)
+    expect(await sendMail({ ...mail, from: 'updates' })).toMatchObject({ ok: true })
+    expect(tried).toEqual([ALIAS, MAILBOX])
     expect(server.caught).toHaveLength(1)
+    expect(server.caught[0]).toMatchObject({ from: MAILBOX, to: [mail.to] })
     expect(header(server.caught[0]!.raw, 'From')).toBe('NotioX <notiohelp@notiolive.com>')
   })
 
-  it('is only tried once in a batch', async () => {
-    vi.stubEnv('MAIL_FROM_UPDATES', 'updates@notiolive.com')
-    let tries = 0
-    server.answer((stage, value) => {
-      if (stage === 'from' && value === 'updates@notiolive.com') tries += 1
-      return notOwned(stage, value)
-    })
+  it.each(steps)('refused at "%s": the name is only tried once in a batch', async (step) => {
+    const tried = refuseAlias(step, replies[0]!)
     const box = openMailbox({ from: 'updates' })
     const people = Array.from({ length: 5 }, (_, i) => `p${i}@example.com`)
     for (const to of people) expect(await box.send({ ...mail, to })).toMatchObject({ ok: true })
     box.close()
     expect(server.caught.map((m) => m.to[0])).toEqual(people)
-    expect(tries).toBe(1)
+    expect(tried.filter((name) => name === ALIAS)).toHaveLength(1)
+  })
+
+  it('one bad address does not cost the others the sender name', async () => {
+    server.answer((stage, value) =>
+      stage === 'to' && value === 'p1@example.com' ? '550 5.1.1 User unknown' : undefined,
+    )
+    const box = openMailbox({ from: 'updates' })
+    const results = []
+    for (let i = 0; i < 4; i += 1) results.push(await box.send({ ...mail, to: `p${i}@example.com` }))
+    box.close()
+    expect(results.map((r) => (r.ok ? 'sent' : r.why))).toEqual(['sent', 'address', 'sent', 'sent'])
+    expect(server.caught.map((m) => [m.to[0], m.from])).toEqual([
+      ['p0@example.com', ALIAS],
+      ['p2@example.com', ALIAS],
+      ['p3@example.com', ALIAS],
+    ])
+  })
+
+  it.each(steps)('gives up after the second try when "%s" is refused for both', async (step) => {
+    const tried: string[] = []
+    server.answer((stage, value) => {
+      if (stage === 'from') tried.push(value)
+      return stage === step ? '550 5.7.1 Not allowed' : undefined
+    })
+    expect(await sendMail({ ...mail, from: 'updates' })).toMatchObject({ ok: false, why: 'mailbox' })
+    expect(tried).toEqual([ALIAS, MAILBOX])
+    expect(server.caught).toHaveLength(0)
+  })
+
+  it.each<[string, Stage, string, string]>([
+    ['told to come back later', 'from', '451 4.7.1 Try again later', 'mailbox'],
+    ['sending limit reached', 'to', '451 4.7.1 Ratelimit exceeded', 'mailbox'],
+    ['the message itself is refused', 'end', '553 5.7.1 Rejected', 'mailbox'],
+    ['the line is cut after the message went over', 'end', 'drop', 'unsure'],
+  ])('does not try again when %s', async (_name, step, reply, why) => {
+    const tried = refuseAlias(step, reply)
+    expect(await sendMail({ ...mail, from: 'updates' })).toMatchObject({ ok: false, why })
+    expect(tried).toEqual([ALIAS])
   })
 
   it('does not try again when the mailbox itself is refused', async () => {
@@ -88,9 +139,9 @@ describe('a sender name that was not created yet', () => {
     server.answer((stage) => {
       if (stage !== 'from') return undefined
       tries += 1
-      return '451 4.7.1 Try again later'
+      return '553 5.7.1 Sender address rejected'
     })
-    expect(await sendMail({ ...mail, from: 'updates' })).toMatchObject({ ok: false, why: 'mailbox' })
+    expect(await sendMail({ ...mail, from: 'help' })).toMatchObject({ ok: false, why: 'mailbox' })
     expect(tries).toBe(1)
   })
 })

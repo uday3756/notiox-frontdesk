@@ -66,6 +66,14 @@ function notioxSender(from: MailFrom) {
 
 type SmtpError = Error & { code?: string; command?: string; response?: string; responseCode?: number }
 
+/**
+ * Refused for good before the message went over, so trying once more cannot reach anybody twice.
+ * Servers refuse an unknown sender at different steps, so the step does not matter.
+ */
+function refusedEarly(err: SmtpError) {
+  return err.code === 'EENVELOPE' && (err.responseCode ?? 0) >= 500
+}
+
 /** Tell "this person's address is bad" apart from "we are being refused". */
 function refusedPerson(err: SmtpError) {
   if (err.command !== 'RCPT TO' || !err.responseCode) return false
@@ -145,10 +153,10 @@ export function openMailbox(opts: { from: MailFrom; own?: OwnerSmtpConfig | null
     ? own.from || own.user
     : { name: 'NotioX', address: notioxSender(opts.from) }
 
-  async function attempt(mail: Mail) {
+  async function attempt(mail: Mail, from = sender) {
     content = null
     const info = await transport.sendMail({
-      from: sender,
+      from,
       to: mail.to,
       subject: mail.subject.replace(/\s+/g, ' ').trim(),
       html: mail.html,
@@ -169,28 +177,26 @@ export function openMailbox(opts: { from: MailFrom; own?: OwnerSmtpConfig | null
       if (!/^[^\s@,;<>"]+@[^\s@,;<>"]+$/.test(mail.to.trim())) {
         return { ok: false, why: 'address', error: 'That is not a full email address.' }
       }
-      for (;;) {
+      const message = { ...mail, to: mail.to.trim() }
+      try {
         try {
-          return await attempt({ ...mail, to: mail.to.trim() })
+          return await attempt(message)
         } catch (e) {
-          const err = e as SmtpError
-          // A sender name that was never created is refused before anything is accepted,
-          // so sending once more from the mailbox itself cannot reach anybody twice.
-          if (
-            err.command === 'MAIL FROM' &&
-            err.responseCode &&
-            typeof sender === 'object' &&
-            sender.address !== MAIL_ADDRESS
-          ) {
-            console.warn(`[Email] The mail server refused the sender ${sender.address}. Using ${MAIL_ADDRESS}.`)
-            sender = { ...sender, address: MAIL_ADDRESS }
-            continue
-          }
-          const handedOver = (content as Readable | null)?.readableDidRead === true
-          const problem = explain(err, handedOver)
-          console.error(`[Email] Not sent (${err.responseCode ?? err.code ?? 'unknown'}): "${mail.subject}"`)
-          return { ok: false, ...problem }
+          if (typeof sender !== 'object' || sender.address === MAIL_ADDRESS || !refusedEarly(e as SmtpError)) throw e
+          // Perhaps the sender name was never created. Kept for the next emails only when it helps,
+          // because a bad address is refused at the same step.
+          const mailboxItself = { ...sender, address: MAIL_ADDRESS }
+          const result = await attempt(message, mailboxItself)
+          console.warn(`[Email] The mail server refused the sender ${sender.address}. Using ${MAIL_ADDRESS}.`)
+          sender = mailboxItself
+          return result
         }
+      } catch (e) {
+        const err = e as SmtpError
+        const handedOver = (content as Readable | null)?.readableDidRead === true
+        const problem = explain(err, handedOver)
+        console.error(`[Email] Not sent (${err.responseCode ?? err.code ?? 'unknown'}): "${mail.subject}"`)
+        return { ok: false, ...problem }
       }
     },
     close: () => transport.close(),
