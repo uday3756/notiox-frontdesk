@@ -23,7 +23,9 @@ import { Route as OfferingsRouteImport } from './routes/offerings'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as StorefrontRouteImport } from './routes/storefront'
 import { Route as TasksRouteImport } from './routes/tasks'
+import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
+import { Route as AuthForgotRouteImport } from './routes/auth.forgot'
 import { Route as AuthGoogleCalendarRouteImport } from './routes/auth.google-calendar'
 import { Route as ClientsIndexRouteImport } from './routes/clients.index'
 import { Route as ClientsClientIdRouteImport } from './routes/clients.$clientId'
@@ -105,9 +107,19 @@ const TasksRoute = TasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UnsubscribeRoute = UnsubscribeRouteImport.update({
+  id: '/unsubscribe',
+  path: '/unsubscribe',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
   path: '/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthForgotRoute = AuthForgotRouteImport.update({
+  id: '/auth/forgot',
+  path: '/auth/forgot',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthGoogleCalendarRoute = AuthGoogleCalendarRouteImport.update({
@@ -177,7 +189,9 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/storefront': typeof StorefrontRoute
   '/tasks': typeof TasksRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/auth/forgot': typeof AuthForgotRoute
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/email/studio': typeof EmailStudioRoute
@@ -202,7 +216,9 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/storefront': typeof StorefrontRoute
   '/tasks': typeof TasksRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/auth/forgot': typeof AuthForgotRoute
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/email/studio': typeof EmailStudioRoute
@@ -230,7 +246,9 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/storefront': typeof StorefrontRoute
   '/tasks': typeof TasksRoute
+  '/unsubscribe': typeof UnsubscribeRoute
   '/auth/callback': typeof AuthCallbackRoute
+  '/auth/forgot': typeof AuthForgotRoute
   '/auth/google-calendar': typeof AuthGoogleCalendarRoute
   '/clients/$clientId': typeof ClientsClientIdRoute
   '/email/studio': typeof EmailStudioRoute
@@ -259,7 +277,9 @@ export interface FileRouteTypes {
     | '/settings'
     | '/storefront'
     | '/tasks'
+    | '/unsubscribe'
     | '/auth/callback'
+    | '/auth/forgot'
     | '/auth/google-calendar'
     | '/clients/$clientId'
     | '/email/studio'
@@ -284,7 +304,9 @@ export interface FileRouteTypes {
     | '/settings'
     | '/storefront'
     | '/tasks'
+    | '/unsubscribe'
     | '/auth/callback'
+    | '/auth/forgot'
     | '/auth/google-calendar'
     | '/clients/$clientId'
     | '/email/studio'
@@ -311,7 +333,9 @@ export interface FileRouteTypes {
     | '/settings'
     | '/storefront'
     | '/tasks'
+    | '/unsubscribe'
     | '/auth/callback'
+    | '/auth/forgot'
     | '/auth/google-calendar'
     | '/clients/$clientId'
     | '/email/studio'
@@ -339,7 +363,9 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   StorefrontRoute: typeof StorefrontRoute
   TasksRoute: typeof TasksRoute
+  UnsubscribeRoute: typeof UnsubscribeRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
+  AuthForgotRoute: typeof AuthForgotRoute
   AuthGoogleCalendarRoute: typeof AuthGoogleCalendarRoute
   IntakeTokenRoute: typeof IntakeTokenRoute
   PayReturnRoute: typeof PayReturnRoute
@@ -448,11 +474,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TasksRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/unsubscribe': {
+      id: '/unsubscribe'
+      path: '/unsubscribe'
+      fullPath: '/unsubscribe'
+      preLoaderRoute: typeof UnsubscribeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auth/callback': {
       id: '/auth/callback'
       path: '/auth/callback'
       fullPath: '/auth/callback'
       preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth/forgot': {
+      id: '/auth/forgot'
+      path: '/auth/forgot'
+      fullPath: '/auth/forgot'
+      preLoaderRoute: typeof AuthForgotRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/auth/google-calendar': {
@@ -568,7 +608,9 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   StorefrontRoute: StorefrontRoute,
   TasksRoute: TasksRoute,
+  UnsubscribeRoute: UnsubscribeRoute,
   AuthCallbackRoute: AuthCallbackRoute,
+  AuthForgotRoute: AuthForgotRoute,
   AuthGoogleCalendarRoute: AuthGoogleCalendarRoute,
   IntakeTokenRoute: IntakeTokenRoute,
   PayReturnRoute: PayReturnRoute,

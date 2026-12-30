@@ -1,11 +1,13 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
-import { EMAIL_TEMPLATE_STORAGE_KEY, wrapCampaignHtml } from '~/lib/email-html'
+import { describeCounts, showTimes } from '~/lib/campaign-progress'
+import { EMAIL_TEMPLATE_STORAGE_KEY, fillName, wrapCampaignHtml } from '~/lib/email-html'
+import { productUpdate } from '~/lib/email-starters'
 import { getAccessToken } from '~/lib/session'
 import { listOfferings } from '~/server/catalog'
 import { getBootstrap, listClients } from '~/server/data'
-import { sendCampaign, testSendCampaign } from '~/server/email'
+import { listCampaigns, sendCampaignBatch, startCampaign, testSendCampaign } from '~/server/email'
 import { generateEmailTemplate } from '~/server/email-ai'
 
 export const Route = createFileRoute('/email/')({
@@ -19,6 +21,8 @@ function parseExtraEmails(raw: string): string[] {
     .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
 }
 
+type Campaign = Awaited<ReturnType<typeof listCampaigns>>['campaigns'][number]
+
 function EmailPage() {
   const fetchPage = useCallback(async (accessToken: string | undefined) => {
     const [clients, boot, offerings] = await Promise.all([
@@ -28,6 +32,7 @@ function EmailPage() {
     ])
     return { ...clients, boot, offerings }
   }, [])
+  const [campaigns, setCampaigns] = useState<Campaign[]>([])
   const state = useOwnerQuery(fetchPage, { requireAuth: true })
 
   const [prompt, setPrompt] = useState(
@@ -52,6 +57,16 @@ function EmailPage() {
   const [tested, setTested] = useState(false)
   const [busy, setBusy] = useState(false)
   const [log, setLog] = useState<string | null>(null)
+
+  const refreshCampaigns = useCallback(async () => {
+    const accessToken = await getAccessToken()
+    if (accessToken) setCampaigns((await listCampaigns({ data: { accessToken } })).campaigns)
+  }, [])
+
+  useEffect(() => {
+    // The list is extra: the page still works when it cannot load.
+    void refreshCampaigns().catch(() => undefined)
+  }, [refreshCampaigns])
 
   const clients = state.status === 'ready' ? state.data.clients : []
   const ownerEmail = state.status === 'ready' ? state.data.boot.owner.email : ''
@@ -89,7 +104,8 @@ function EmailPage() {
     }
   }, [])
 
-  const sampleName = clients[0]?.full_name || clients[0]?.email?.split('@')[0] || 'Client'
+  // The preview shows what the first client would get.
+  const sampleName = clients[0]?.full_name
   const media = useMemo(
     () => ({
       imageUrl: imageUrl || undefined,
@@ -101,15 +117,15 @@ function EmailPage() {
   )
 
   const previewHtml = useMemo(() => {
-    const filled = bodyHtml.replace(/\{\{\s*name\s*\}\}/gi, sampleName)
+    const filled = fillName(bodyHtml, sampleName, 'html')
     return wrapCampaignHtml({
       brand,
-      subject: subject || 'Preview',
       bodyHtml: filled || '<p style="color:#64748b">Generate a template or write the HTML to preview it here.</p>',
-      extraContent,
+      extraContent: fillName(extraContent, sampleName, 'html'),
       media,
+      stopUrl: '#',
     })
-  }, [bodyHtml, brand, extraContent, media, sampleName, subject])
+  }, [bodyHtml, brand, extraContent, media, sampleName])
 
   function markDirty<T>(setter: (v: T) => void) {
     return (v: T) => {
@@ -182,17 +198,49 @@ function EmailPage() {
     }
   }
 
-  function payload(accessToken: string) {
-    return {
-      accessToken,
-      subject,
-      bodyHtml,
-      extraContent: extraContent || undefined,
-      recipientMode,
-      recipientClientIds: selected,
-      extraEmails: parseExtraEmails(extraEmails),
-      testToEmail: testTo || undefined,
-      media,
+  function onProductUpdate() {
+    const starter = productUpdate(brand)
+    setSubject(starter.subject)
+    setBodyHtml(starter.bodyHtml)
+    setTested(false)
+    setLog('Product update ready. Edit it, send a test, then mail clients.')
+  }
+
+  /** Sends a few people at a time until everybody is done or the server says stop. */
+  async function carryOn(id: string) {
+    setBusy(true)
+    let waits = 0
+    try {
+      for (;;) {
+        const accessToken = await getAccessToken()
+        if (!accessToken) throw new Error('Sign in required')
+        const result = await sendCampaignBatch({ data: { accessToken, campaignId: id } })
+        const progress = describeCounts(result.counts)
+        if (result.state === 'done') {
+          setLog(`Finished: ${progress}.`)
+          return
+        }
+        if (result.state === 'paused') {
+          setLog(`Stopped: ${progress}. ${showTimes(result.reason || '')}`)
+          return
+        }
+        if (result.state === 'busy') {
+          waits += 1
+          if (waits > 5) {
+            setLog(`${progress}. Another window is still sending. Check again in 5 minutes.`)
+            return
+          }
+          await new Promise((done) => setTimeout(done, 3000))
+        }
+        setLog(`Sending: ${progress}. Keep this page open.`)
+      }
+    } catch (err) {
+      setLog(
+        `${err instanceof Error ? err.message : 'Sending stopped'}. Press Carry on to continue: nobody gets it twice.`,
+      )
+    } finally {
+      setBusy(false)
+      void refreshCampaigns().catch(() => undefined)
     }
   }
 
@@ -203,19 +251,24 @@ function EmailPage() {
       const accessToken = await getAccessToken()
       if (!accessToken) throw new Error('Sign in required')
       if (!subject || !bodyHtml) throw new Error('Generate or write a template first')
-      const result = await testSendCampaign({ data: payload(accessToken) })
-      if (!result.ok) {
-        setLog(result.error || 'Test send failed')
-        setTested(false)
-      } else {
-        setCampaignId(result.campaignId)
-        setTested(true)
-        setLog(
-          result.demo
-            ? `Test verified for ${result.testedTo} (simulated — platform mail not configured).`
-            : `Test sent to ${result.testedTo}. Send to clients is unlocked.`,
-        )
-      }
+      const result = await testSendCampaign({
+        data: {
+          accessToken,
+          campaignId,
+          subject,
+          bodyHtml,
+          extraContent: extraContent || undefined,
+          testToEmail: testTo || undefined,
+          media,
+        },
+      })
+      if (result.campaignId) setCampaignId(result.campaignId)
+      setTested(result.ok)
+      setLog(
+        result.ok
+          ? `Test sent to ${result.testedTo}. Send to clients is unlocked.`
+          : showTimes(result.error || 'Test send failed'),
+      )
     } catch (err) {
       setLog(err instanceof Error ? err.message : 'Test failed')
     } finally {
@@ -224,7 +277,7 @@ function EmailPage() {
   }
 
   async function onSend() {
-    if (!tested) {
+    if (!tested || !campaignId) {
       setLog('Send a test to a known address first.')
       return
     }
@@ -237,22 +290,19 @@ function EmailPage() {
       if (recipientMode === 'selected' && selected.length === 0 && extras.length === 0) {
         throw new Error('Select clients and/or add extra emails')
       }
-      const result = await sendCampaign({
+      await startCampaign({
         data: {
-          ...payload(accessToken),
+          accessToken,
           campaignId,
-          requireTestFirst: true,
-          tested: true,
+          recipientMode,
+          recipientClientIds: selected,
+          extraEmails: extras,
         },
       })
-      if (!result.ok) setLog(result.error || 'Send failed')
-      else {
-        setLog(
-          result.demo
-            ? `Send simulated to ${result.recipientCount} address(es). Platform mail is not configured.`
-            : `Sent to ${result.recipientCount} address(es).`,
-        )
-      }
+      // This campaign is under way. Another send needs its own test.
+      setCampaignId(undefined)
+      setTested(false)
+      await carryOn(campaignId)
     } catch (err) {
       setLog(err instanceof Error ? err.message : 'Send failed')
     } finally {
@@ -274,9 +324,9 @@ function EmailPage() {
       <div className="nx-panel nx-form-grid nx-animate-in">
         <h2 className="nx-panel-title">Write</h2>
         <p className="nx-panel-muted" style={{ margin: 0 }}>
-          Describe the email and generate it, or edit the HTML yourself. Sends from{' '}
-          <strong>no-reply@notiolive.com</strong>. A personal mailbox is optional in{' '}
-          <Link to="/settings">Settings</Link>.
+          Describe the email and generate it, or edit the HTML yourself. It is sent by <strong>NotioX</strong>,
+          or from your own mailbox if you saved one in <Link to="/settings">Settings</Link>. Every email has a
+          link to stop getting them.
         </p>
         <div>
           <label className="nx-label" htmlFor="prompt">
@@ -306,7 +356,7 @@ function EmailPage() {
             <option value="celebratory">Celebratory</option>
           </select>
         </div>
-        <div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
           <button
             className="nx-btn nx-btn-primary"
             type="button"
@@ -314,6 +364,9 @@ function EmailPage() {
             onClick={onGenerate}
           >
             {busy ? 'Working…' : 'Generate with AI'}
+          </button>
+          <button className="nx-btn nx-btn-ghost" type="button" disabled={busy} onClick={onProductUpdate}>
+            Product update template
           </button>
         </div>
         <div>
@@ -330,7 +383,7 @@ function EmailPage() {
         </div>
         <div>
           <label className="nx-label" htmlFor="body">
-            Body (HTML · {'{{name}}'})
+            Body (HTML · {'{{name}}'} becomes each person’s name)
           </label>
           <textarea
             id="body"
@@ -498,7 +551,43 @@ function EmailPage() {
             Send to clients
           </button>
         </div>
-        {log && <p style={{ margin: 0, fontSize: '0.92rem' }}>{log}</p>}
+        {log && (
+          <p role="status" style={{ margin: 0, fontSize: '0.92rem' }}>
+            {log}
+          </p>
+        )}
+
+        {campaigns.length > 0 && (
+          <>
+            <h2 className="nx-panel-title" style={{ marginTop: '0.4rem' }}>
+              Sent campaigns
+            </h2>
+            <ul style={{ display: 'grid', gap: '0.75rem', listStyle: 'none', margin: 0, padding: 0 }}>
+              {campaigns.map((campaign) => (
+                <li key={campaign.id} style={{ display: 'grid', gap: '0.25rem', justifyItems: 'start' }}>
+                  <strong>{campaign.subject}</strong>
+                  <span style={{ color: 'var(--nx-muted)', fontSize: '0.85rem' }}>
+                    {new Date(campaign.startedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}:{' '}
+                    {describeCounts(campaign.counts)}
+                  </span>
+                  {campaign.reason && (
+                    <span style={{ fontSize: '0.85rem' }}>{showTimes(campaign.reason)}</span>
+                  )}
+                  {campaign.state !== 'done' && (
+                    <button
+                      className="nx-btn nx-btn-ghost"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void carryOn(campaign.id)}
+                    >
+                      Carry on
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
 
       <div className="nx-panel nx-animate-in-delay" style={{ display: 'grid', gap: '0.75rem', alignContent: 'start' }}>
@@ -523,6 +612,9 @@ function EmailPage() {
             </button>
           </div>
         </div>
+        <p style={{ margin: 0, fontSize: '0.92rem' }}>
+          Subject: <strong>{fillName(subject, sampleName) || '(no subject)'}</strong>
+        </p>
         <div
           style={{
             display: 'grid',

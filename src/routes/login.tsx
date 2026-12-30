@@ -10,6 +10,7 @@ import { lockDesk } from '~/components/DeskProvider'
 import { getDeviceToken, markActivity, setDeviceToken, setStoredMode } from '~/lib/device'
 import { hasSupabase } from '~/lib/env'
 import { signOutHere } from '~/lib/session'
+import { welcomeNewOwner } from '~/server/account'
 import { getBootstrap } from '~/server/data'
 import { pairSharedDevice } from '~/server/staff'
 import { getPublicConfig } from '~/server/public-config'
@@ -78,6 +79,8 @@ function LoginPage() {
         await signOutHere()
         throw e
       })
+      // Sends the welcome email the first time only. Signing in never waits for it.
+      if (boot.role !== 'staff') void welcomeNewOwner({ data: { accessToken } }).catch(() => undefined)
       if (shareDevice) {
         const { deviceToken } = await pairSharedDevice({ data: { accessToken } })
         setDeviceToken(deviceToken)
@@ -189,6 +192,7 @@ function LoginPage() {
             >
               {checking ? 'Connecting…' : 'Sign in'}
             </button>
+            <Link to="/auth/forgot">Forgot password?</Link>
           </form>
 
           {message && (

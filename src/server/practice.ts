@@ -14,7 +14,7 @@ import { requireFeature, resolveDeskFromToken } from '~/server/desk-scope'
 import { mutateWorkspace, splitDoctorNotes, type WorkspaceBlob } from '~/server/fd-store'
 import { loadOwnerClients, resolveOwnerFromToken } from '~/server/owner-scope'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
-import { sendMailSmtp } from '~/server/smtp'
+import { sendMail } from '~/server/smtp'
 
 const tokenInput = z.object({ accessToken: z.string().min(10) })
 
@@ -205,18 +205,16 @@ export const sendIntakeForm = createServerFn({ method: 'POST' })
       return { url, mailed: false, message: 'No email is on file. Copy the form link instead.' }
     }
     const name = practiceName(ctx.doctor)
-    const sent = await sendMailSmtp({
+    const sent = await sendMail({
+      from: 'help',
       to: client.email,
       subject: `A short form from ${name}`,
       text: `Please fill this short form before your first session: ${url}`,
       html: `<p>Please fill this short form before your first session.</p><p><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p>`,
-      smtp: splitDoctorNotes(ctx.doctor.notes).blob.smtp,
+      own: splitDoctorNotes(ctx.doctor.notes).blob.smtp,
     })
-    if (sent.demo) {
-      return { url, mailed: false, message: 'Mail is not set up, so the form was not emailed. Copy the link instead.' }
-    }
     if (!sent.ok) {
-      return { url, mailed: false, message: sent.error || 'The form was saved, but the email did not send.' }
+      return { url, mailed: false, message: `${sent.error} The form is saved, so you can copy the link instead.` }
     }
     return { url, mailed: true, message: 'Intake form sent.' }
   })
@@ -248,15 +246,15 @@ export const sendVisitReminder = createServerFn({ method: 'POST' })
       `When: ${when}`,
       `Where: ${place}`,
     ].join('\n')
-    const sent = await sendMailSmtp({
+    const sent = await sendMail({
+      from: 'help',
       to: email,
       subject: `Reminder from ${name}`,
       text,
       html: `<p>${escapeHtml(name)} reminder</p><p>${escapeHtml(booking.offering_title)}</p><p>When: ${escapeHtml(when)}</p><p>Where: ${escapeHtml(place)}</p>`,
-      smtp: blob.smtp,
+      own: blob.smtp,
     })
-    if (sent.demo) throw new Error('Mail is not set up, so the reminder was not sent.')
-    if (!sent.ok) throw new Error(sent.error || 'The reminder did not send.')
+    if (!sent.ok) throw new Error(`The reminder was not sent. ${sent.error}`)
     await mutateWorkspace(ctx.doctor.id, (current) => {
       const row = (current.bookings || []).find((item) => item.id === booking.id)
       if (!row) return { result: null, changed: false }

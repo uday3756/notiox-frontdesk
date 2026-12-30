@@ -11,6 +11,7 @@ export type DoctorRow = {
   verified: boolean
   active: boolean
   password_must_change: boolean | null
+  created_at?: string
   country: string | null
   timezone: string | null
   notes: string | null
