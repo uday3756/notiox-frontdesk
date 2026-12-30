@@ -25,6 +25,7 @@ export type DeskSession = {
   staffName: string | null
   idleMinutes: number
   peopleLabel: string
+  brandName: string | null
 }
 
 type FeaturesState =
@@ -80,6 +81,7 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
           staffName: boot.staffName,
           idleMinutes: boot.idleMinutes,
           peopleLabel: audienceLabels(boot.audience).titlePlural,
+          brandName: boot.owner.brand_name || null,
         },
       })
     } catch (e) {

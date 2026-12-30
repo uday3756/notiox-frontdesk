@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
+import { LookPicker } from '~/components/LookPicker'
 import { FeatureGate } from '~/components/FeatureGate'
 import { MissingKeysBanner } from '~/components/MissingKeysBanner'
 import { StaffPanel } from '~/components/StaffPanel'
@@ -164,6 +165,12 @@ function SettingsPage() {
           </p>
         </div>
       </header>
+
+      <section className="nx-panel nx-animate-in" style={{ maxWidth: 680, marginBottom: '1rem' }}>
+        <h2 className="nx-panel-title">Look</h2>
+        <p className="nx-panel-muted">Changes this device only. Your clients always see the plain look.</p>
+        <LookPicker />
+      </section>
 
       <form
         className="nx-panel nx-form-grid nx-animate-in"

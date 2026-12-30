@@ -9,6 +9,7 @@ import {
 import { AssistantSessionProvider } from '~/components/AssistantSession'
 import { DeskProvider } from '~/components/DeskProvider'
 import { FeaturesProvider } from '~/components/FeaturesProvider'
+import { LOOK_SCRIPT } from '~/lib/look'
 import appCss from '../styles/app.css?url'
 
 export const Route = createRootRoute({
@@ -52,8 +53,10 @@ function RootComponent() {
 
 function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en">
+    // The script below sets the saved look on <html> before React starts.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
         <HeadContent />
       </head>
       <body>

@@ -113,7 +113,7 @@ A newly added page starts with no sections. To put content on it, use addSection
 Example: add a hero and a contact section to Workshops → {"reply":"Added a hero and a contact section to Workshops.","edits":{"addSections":[{"page":"Workshops","type":"hero"},{"page":"Workshops","type":"contact"}]},"createOffering":null}
 Section types: hero, offerings, category, timeline, cta, columns, imageText, imageCode, contact. imageCode is an image with a code visitors can copy; the code is shown as text, not run. Hero height is sm, md, lg or full. Heading size is xs, sm, md, lg, xl or 2xl.
 createOffering keys: title, description, kind (class, session, meeting, program, other), isOneToOne, mode (onsite or online), place, onlineUrl. Use this business's existing offerings as the guide for kind, place and wording. Do not invent an online URL. If mode is online and no URL was given, leave createOffering null and ask for the URL.
-Use section ids from the website summary. Colours must be #hex. Do not publish. Say what you changed. If the request is not a website or offering change, edits and createOffering must be null. If a website change is not in the allowed keys, say so and leave edits null. If they ask to publish, refuse and tell them to publish from Storefront.
+Use section ids from the website summary. Colours must be #hex. Do not publish. Say what you changed. If the request is not a website or offering change, edits and createOffering must be null. If a website change is not in the allowed keys, say so and leave edits null. If they ask to publish, refuse and tell them to publish from Website.
 Keep the JSON small. Omit unused keys and empty arrays.`
 
 const chatInput = tokenInput.extend({
@@ -339,7 +339,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
     if (asksToPublish) {
       const parsed = parseAssistantPayload(content)
       return withContext({
-        reply: `${usableOwnerReply(parsed.reply)}\n\nI did not publish. The live site stays as it is until you publish from Storefront.`,
+        reply: `${usableOwnerReply(parsed.reply)}\n\nI did not publish. The live site stays as it is until you publish from Website.`,
         model,
       })
     }
@@ -409,7 +409,7 @@ export const askAssistant = createServerFn({ method: 'POST' })
           if (!written.ok) {
             notes.push(`I prepared the website change, but the draft was not saved: ${written.error}`)
           } else {
-            notes.push(`${applied.notes.join(' ')} Saved to the website draft. Publish from Storefront when it looks right.`)
+            notes.push(`${applied.notes.join(' ')} Saved to the website draft. Publish from Website when it looks right.`)
           }
         } else {
           notes.push(`${applied.notes.join(' ')} This is in the open draft. Save the draft to keep it.`)

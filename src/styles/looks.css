@@ -1,0 +1,310 @@
+/* Named colours. The values on :root are the plain look, which public pages always use.
+   Front Desk (.nx-shell) swaps them for sea glass, or for night water. */
+
+:root {
+  --nx-field: #fff;
+  --nx-over: #fff;
+  --nx-soft: #f8fafc;
+  --nx-sunk: #f1f5f9;
+  --nx-sunk-2: #e2e8f0;
+  --nx-text-1: #334155;
+  --nx-text-2: #475569;
+  --nx-on-accent: #fff;
+  --nx-on-ink: #fff;
+  --nx-on-tile: #0f172a;
+  --nx-on-tile-2: rgba(15, 23, 42, 0.8);
+
+  --t-teal: #ccfbf1;
+  --t-teal-2: #5eead4;
+  --t-teal-soft: #f0fdfa;
+  --t-teal-line: #99f6e4;
+  --t-teal-ink: #115e59;
+  --t-violet: #ede9fe;
+  --t-violet-2: #c4b5fd;
+  --t-violet-soft: #faf5ff;
+  --t-violet-line: #c4b5fd;
+  --t-violet-ink: #6d28d9;
+  --t-blue: #dbeafe;
+  --t-blue-2: #93c5fd;
+  --t-blue-ink: #1d4ed8;
+  --t-amber: #fef3c7;
+  --t-amber-2: #fcd34d;
+  --t-amber-soft: #fffbeb;
+  --t-amber-line: #fde68a;
+  --t-amber-ink: #854009;
+  --t-rose: #ffe4e6;
+  --t-rose-2: #fda4af;
+  --t-rose-soft: #fff1f2;
+  --t-rose-line: #fecdd3;
+  --t-rose-ink: #be123c;
+  --t-slate-2: #cbd5e1;
+  --t-indigo: #e0e7ff;
+  --t-pink: #fce7f3;
+}
+
+/* ---- Sea glass (the default) ---- */
+
+.nx-shell {
+  --nx-ink: #06302d;
+  --nx-slate: #123f3b;
+  --nx-text-1: #123f3b;
+  --nx-text-2: #2f4f4b;
+  --nx-muted: #2f4f4b;
+  --nx-subtle: #3f5d58;
+  --nx-line: rgba(11, 92, 86, 0.17);
+  --nx-line-strong: rgba(11, 92, 86, 0.42);
+  --nx-accent: #0b6b64;
+  --nx-accent-deep: #0a5a54;
+  --nx-accent-soft: rgba(204, 251, 241, 0.75);
+  --nx-canvas: rgba(255, 255, 255, 0.4);
+  --nx-panel: rgba(255, 255, 255, 0.72);
+  --nx-field: rgba(255, 255, 255, 0.92);
+  --nx-over: #f6fdfb;
+  --nx-soft: rgba(255, 255, 255, 0.55);
+  --nx-sunk: rgba(11, 92, 86, 0.08);
+  --nx-sunk-2: rgba(11, 92, 86, 0.16);
+
+  --glass: rgba(255, 255, 255, 0.55);
+  --sheet: rgba(255, 255, 255, 0.74);
+  --glass-edge: rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 10px 30px rgba(3, 49, 46, 0.14);
+  --hover: rgba(255, 255, 255, 0.65);
+  --selected: rgba(255, 255, 255, 0.86);
+  --button: linear-gradient(180deg, #13847b, #0a5f58);
+  --veil: rgba(232, 247, 239, 0.55);
+  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 6px 18px rgba(3, 49, 46, 0.07);
+  --radius: 1rem;
+
+  --sky: linear-gradient(168deg, #a9e4e2, #e8f7ef 46%, #ffe2c7);
+  --sun: #ff9f6e;
+  --ray: rgba(255, 255, 255, 0.45);
+  --sea-1: #4fc3bd;
+  --sea-2: #1c9a95;
+  --sea-3: #0b6f6c;
+}
+
+/* ---- Night water ---- */
+
+[data-look='night'] .nx-shell {
+  color-scheme: dark;
+  --nx-ink: #eafcf9;
+  --nx-slate: #d5efec;
+  --nx-text-1: #d5efec;
+  --nx-text-2: #bcdad7;
+  --nx-muted: #bcdad7;
+  --nx-subtle: #b5d3d0;
+  --nx-line: rgba(159, 245, 230, 0.17);
+  --nx-line-strong: rgba(143, 233, 219, 0.42);
+  --nx-accent: #6fe6d5;
+  --nx-accent-deep: #8ff3e4;
+  --nx-accent-soft: rgba(125, 245, 225, 0.14);
+  --nx-on-accent: #03272a;
+  --nx-on-ink: #03272a;
+  --nx-warn: #ffc48f;
+  --nx-warn-soft: rgba(255, 176, 97, 0.15);
+  --nx-danger: #c81e4a;
+  --nx-canvas: rgba(3, 23, 30, 0.35);
+  --nx-panel: rgba(255, 255, 255, 0.06);
+  --nx-field: rgba(3, 23, 30, 0.72);
+  --nx-over: #0b2f39;
+  --nx-soft: rgba(255, 255, 255, 0.05);
+  --nx-sunk: rgba(255, 255, 255, 0.09);
+  --nx-sunk-2: rgba(255, 255, 255, 0.17);
+  --nx-on-tile: #eafcf9;
+  --nx-on-tile-2: #c5e2df;
+
+  --t-teal: rgba(45, 212, 191, 0.2);
+  --t-teal-2: rgba(20, 130, 120, 0.55);
+  --t-teal-soft: rgba(45, 212, 191, 0.1);
+  --t-teal-line: rgba(125, 245, 225, 0.45);
+  --t-teal-ink: #8ff3e4;
+  --t-violet: rgba(167, 139, 250, 0.22);
+  --t-violet-2: rgba(109, 80, 200, 0.5);
+  --t-violet-soft: rgba(167, 139, 250, 0.1);
+  --t-violet-line: rgba(196, 181, 253, 0.45);
+  --t-violet-ink: #dcd2ff;
+  --t-blue: rgba(96, 165, 250, 0.2);
+  --t-blue-2: rgba(30, 85, 160, 0.5);
+  --t-blue-ink: #c6dfff;
+  --t-amber: rgba(251, 191, 36, 0.18);
+  --t-amber-2: rgba(170, 110, 20, 0.5);
+  --t-amber-soft: rgba(251, 191, 36, 0.09);
+  --t-amber-line: rgba(253, 230, 138, 0.35);
+  --t-amber-ink: #ffd79a;
+  --t-rose: rgba(251, 113, 133, 0.2);
+  --t-rose-2: rgba(150, 35, 66, 0.5);
+  --t-rose-soft: rgba(251, 113, 133, 0.12);
+  --t-rose-line: rgba(253, 164, 175, 0.4);
+  --t-rose-ink: #ffc6d1;
+  --t-slate-2: rgba(255, 255, 255, 0.2);
+  --t-indigo: rgba(129, 140, 248, 0.2);
+  --t-pink: rgba(244, 114, 182, 0.16);
+
+  --glass: rgba(6, 38, 48, 0.68);
+  --sheet: rgba(6, 38, 48, 0.9);
+  --glass-edge: rgba(168, 255, 240, 0.2);
+  --glass-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --hover: rgba(255, 255, 255, 0.1);
+  --selected: rgba(125, 245, 225, 0.18);
+  --button: linear-gradient(180deg, #8ff8e8, #4fd6c4);
+  --veil: rgba(4, 21, 31, 0.5);
+  --shadow-panel: 0 1px 0 rgba(168, 255, 240, 0.1) inset;
+
+  --sky: linear-gradient(168deg, #04151f, #0a3644 46%, #14606a);
+  --sun: #aee0d8;
+  --ray: rgba(127, 240, 223, 0.1);
+  --sea-1: #1b8f94;
+  --sea-2: #0d6470;
+  --sea-3: #063c4a;
+}
+
+/* ---- Plain: the look before the glass, for anyone who prefers it ---- */
+
+[data-look='plain'] .nx-shell {
+  --nx-ink: #111827;
+  --nx-slate: #1f2937;
+  --nx-text-1: #334155;
+  --nx-text-2: #475569;
+  --nx-muted: #4b5563;
+  --nx-subtle: #5f6b7a;
+  --nx-line: #e5e7eb;
+  --nx-line-strong: #c3cad3;
+  --nx-accent: #0f766e;
+  --nx-accent-deep: #115e59;
+  --nx-accent-soft: #ecfdf8;
+  --nx-canvas: #f3f5f8;
+  --nx-panel: #fff;
+  --nx-field: #fff;
+  --nx-over: #fff;
+  --nx-soft: #f8fafc;
+  --nx-sunk: #f1f5f9;
+  --nx-sunk-2: #e2e8f0;
+
+  --glass: #fff;
+  --sheet: transparent;
+  --glass-edge: #e2e7e6;
+  --glass-shadow: 0 1px 3px rgba(17, 24, 39, 0.06);
+  --hover: #eef4f3;
+  --selected: #d8eeea;
+  --button: #0f766e;
+  --veil: rgba(255, 255, 255, 0.5);
+  --shadow-panel: 0 1px 2px rgba(17, 24, 39, 0.04), 0 1px 3px rgba(17, 24, 39, 0.06);
+  --radius: 0.75rem;
+}
+
+/* ---- The water ---- */
+
+/* Behind everything, for when a phone scrolls past the edge of the page. */
+body:has(.nx-shell) {
+  background: #a9e4e2;
+}
+
+[data-look='night'] body:has(.nx-shell) {
+  background: #04151f;
+}
+
+[data-look='plain'] body:has(.nx-shell) {
+  background: #eef2f1;
+}
+
+.nx-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  background: var(--sky);
+  pointer-events: none;
+}
+
+[data-look='plain'] .nx-scene {
+  background: #eef2f1;
+}
+
+[data-look='plain'] .nx-scene > * {
+  display: none;
+}
+
+.nx-scene-sun {
+  position: absolute;
+  top: -60px;
+  right: 70px;
+  width: 330px;
+  height: 330px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 36%, rgba(255, 255, 255, 0.5) 0, var(--sun) 58%);
+}
+
+[data-look='night'] .nx-scene-sun {
+  top: 36px;
+  right: 110px;
+  width: 170px;
+  height: 170px;
+}
+
+.nx-scene-ray {
+  position: absolute;
+  top: 120px;
+  left: -50%;
+  width: 190%;
+  height: 150px;
+  background: var(--ray);
+  transform: rotate(-24deg);
+}
+
+.nx-scene-sea {
+  position: absolute;
+  inset: 0;
+  transform: translateY(86%);
+}
+
+.nx-scene-sea svg {
+  position: absolute;
+  top: -34px;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.nx-scene-dolphin {
+  position: absolute;
+  top: -5.6rem;
+  left: max(3.6rem, calc(50vw - 840px + 3.6rem));
+  width: 6.4rem;
+  height: auto;
+}
+
+@media (max-width: 700px) {
+  .nx-shell .nx-scene-sun {
+    top: -40px;
+    right: -30px;
+    width: 180px;
+    height: 180px;
+  }
+}
+
+/* Only where the menu leaves room for it. */
+@media (max-width: 1180px), (max-height: 899px) {
+  .nx-scene-dolphin {
+    display: none;
+  }
+}
+
+@media (max-width: 1599px) {
+  .nx-shell-wide .nx-scene-dolphin {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .nx-shell {
+    --glass: #eaf7f5;
+    --sheet: #f3fbfa;
+    --nx-panel: #fff;
+  }
+
+  [data-look='night'] .nx-shell {
+    --glass: #0a2d37;
+    --sheet: #0a2d37;
+    --nx-panel: #123a45;
+  }
+}

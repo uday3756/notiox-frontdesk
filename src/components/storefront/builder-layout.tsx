@@ -441,7 +441,7 @@ export function StorefrontBuilder(props: BuilderProps) {
               <iframe
                 key={`${previewKey}-${activePage.slug}-${viewport}`}
                 className="nx-canvas-frame-inner"
-                title="Storefront sandbox preview"
+                title="Website preview"
                 src={embedUrl(previewUrl)}
                 loading="lazy"
                 referrerPolicy="no-referrer"

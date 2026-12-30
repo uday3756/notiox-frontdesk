@@ -20,12 +20,12 @@ export const FEATURE_LABELS: Record<FrontdeskFeatureKey, string> = {
   dashboard: 'Dashboard',
   clients: 'Clients',
   tasks: 'Assignments',
-  codes: 'Codes',
+  codes: 'Invite codes',
   email: 'Email',
   offerings: 'Offerings',
   calendar: 'Calendar',
   settings: 'Settings',
-  storefront: 'Storefront',
+  storefront: 'Website',
 }
 
 /** Route path → feature key (nav stays visible; gate shows locked panel). */
