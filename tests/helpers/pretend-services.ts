@@ -10,6 +10,8 @@ export async function startPretendServices() {
     drafts: {} as Record<string, any>,
     draftWrites: 0,
     websiteDown: false,
+    /** What voice hears, or an HTTP status when it fails. */
+    heard: { text: '' } as unknown,
   }
   const server = http.createServer((req, res) => {
     let body = ''
@@ -23,6 +25,9 @@ export async function startPretendServices() {
         state.asked.push(JSON.parse(body).messages)
         const content = typeof state.answer === 'string' ? state.answer : JSON.stringify(state.answer)
         return send(200, { choices: [{ message: { content } }] })
+      }
+      if (req.url === '/ai/audio/transcriptions') {
+        return typeof state.heard === 'number' ? send(state.heard, { error: 'no' }) : send(200, state.heard)
       }
       const slug = req.url?.match(/^\/api\/sites\/([^/]+)\/draft$/)?.[1]
       if (state.websiteDown) return send(500, { error: 'down' })

@@ -1,5 +1,6 @@
 import { isMachinePayload, parseAssistantPayload } from '~/lib/assistant-reply'
 import { env, envSoft } from '~/lib/env'
+import { chosenRoutes, envBase, isDeepSeek, type AiJob, type AiRoute } from '~/server/ai-settings'
 
 export type ChatMessage = { role: 'system' | 'user' | 'assistant'; content: string }
 
@@ -12,8 +13,15 @@ export const GROQ_FREE_CHAT_MODELS = [
 
 const GROQ_FALLBACK_AFTER_CONFIGURED = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'] as const
 
-export function aiConfigured() {
-  return Boolean(env.aiApiKey())
+/** Every place to try for a job, best first: the chosen one, then the server's own AI_* settings. */
+async function routesFor(job: AiJob): Promise<AiRoute[]> {
+  const key = env.aiApiKey()
+  const older = key ? buildModelChain().map((model) => ({ base: envBase(), key, model, think: 'off' as const })) : []
+  return [...(await chosenRoutes(job)), ...older]
+}
+
+export async function aiConfigured() {
+  return (await routesFor('quick')).length > 0
 }
 
 /** True when we should fall through Groq's free chat model list. */
@@ -39,10 +47,6 @@ export function buildModelChain(opts: { configured?: string; fallbackCsv?: strin
   return [...new Set(ordered)]
 }
 
-function modelChain() {
-  return buildModelChain()
-}
-
 /** Retrying with another model can help; a bad key or a bad request cannot. */
 export function retryableHttpStatus(status: number) {
   return status === 404 || status === 408 || status === 413 || status === 429 || status >= 500
@@ -60,11 +64,23 @@ export function modelUnavailableError(status: number, body: string) {
   )
 }
 
-function requestBodyForModel(
-  model: string,
+function requestBody(
+  { base: at, model, think }: AiRoute,
   messages: ChatMessage[],
   opts: { temperature?: number; maxTokens?: number; jsonObject?: boolean },
 ) {
+  if (isDeepSeek(at)) {
+    // Thinking counts towards the same limit, so it gets room on top of the answer.
+    const room = think === 'off' ? 0 : think === 'low' ? 6000 : 16000
+    return {
+      model,
+      messages,
+      max_tokens: (opts.maxTokens ?? 1200) + room,
+      thinking: { type: think === 'off' ? 'disabled' : 'enabled' },
+      ...(think === 'off' ? { temperature: opts.temperature ?? 0.5 } : { reasoning_effort: think }),
+      ...(opts.jsonObject ? { response_format: { type: 'json_object' } } : {}),
+    }
+  }
   const base: Record<string, unknown> = {
     model,
     temperature: opts.temperature ?? 0.5,
@@ -106,72 +122,63 @@ function extractAssistantText(
 }
 
 const BUSY_MESSAGE =
-  'The free AI models are busy right now. Please wait a minute and try again.'
+  'The AI is busy right now. Please wait a minute and try again.'
 
 /**
- * One chat completion through the OpenAI-compatible endpoint shared by Email,
- * Insights and the assistant. Falls through the free model chain on rate limits,
- * missing models and provider errors.
+ * One chat completion, shared by Email, Insights and the assistant. Tries each place in turn, so a
+ * busy or broken choice falls through to the next one.
  */
 export async function chatComplete(
   messages: ChatMessage[],
-  opts: { temperature?: number; maxTokens?: number; timeoutMs?: number; jsonObject?: boolean } = {},
+  opts: { job?: AiJob; temperature?: number; maxTokens?: number; timeoutMs?: number; jsonObject?: boolean } = {},
 ): Promise<{ content: string; model: string }> {
-  const apiKey = env.aiApiKey()
-  if (!apiKey) throw new Error('No AI key configured on this deployment')
-  const url = env.aiChatUrl()
+  const routes = await routesFor(opts.job ?? 'quick')
+  if (!routes.length) throw new Error('No AI key configured on this deployment')
   let lastError = 'AI provider failed'
-  const chain = modelChain()
-  for (const model of chain) {
-    let jsonObject = Boolean(opts.jsonObject)
-    let res: Response
-    const send = () =>
-      fetch(url, {
+  let message = BUSY_MESSAGE
+  for (const [i, route] of routes.entries()) {
+    const { model } = route
+    const failed = (reason: string, shown = BUSY_MESSAGE) => {
+      lastError = `${model}: ${reason.slice(0, 500)}`
+      message = shown
+      if (i < routes.length - 1) console.warn('[chatComplete]', lastError)
+    }
+    const send = (jsonObject: boolean) =>
+      fetch(`${route.base}/chat/completions`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBodyForModel(model, messages, { ...opts, jsonObject })),
-        signal: AbortSignal.timeout(opts.timeoutMs ?? 25000),
+        headers: { Authorization: `Bearer ${route.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody(route, messages, { ...opts, jsonObject })),
+        signal: AbortSignal.timeout((opts.timeoutMs ?? 25000) * (route.think === 'off' ? 1 : 2)),
       })
     try {
-      res = await send()
+      let res = await send(Boolean(opts.jsonObject))
+      let text = res.ok ? '' : await res.text().catch(() => '')
+      if (res.status === 400 && opts.jsonObject && /response_format|json_object|json mode/i.test(text)) {
+        res = await send(false)
+        text = res.ok ? '' : await res.text().catch(() => '')
+      }
+      if (!res.ok) {
+        failed(
+          `error ${res.status} ${text}`,
+          res.status === 401 || res.status === 403
+            ? 'AI is not authorized on this deployment.'
+            : res.status === 402
+              ? 'The AI account has run out of credit. Add some, or choose another in the back office.'
+              : modelUnavailableError(res.status, text)
+                ? BUSY_MESSAGE
+                : 'The assistant could not get a reply. Try again shortly.',
+        )
+        continue
+      }
+      const content = extractAssistantText(await res.json(), Boolean(opts.jsonObject))
+      if (content) return { content, model }
+      failed('empty reply')
     } catch (e) {
-      lastError = e instanceof Error ? `${model}: ${e.message}` : `${model}: request failed`
-      continue
+      failed(e instanceof Error ? e.message : 'request failed')
     }
-    if (!res.ok && jsonObject && res.status === 400) {
-      const text = await res.text().catch(() => '')
-      if (/response_format|json_object|json mode/i.test(text)) {
-        jsonObject = false
-        try {
-          res = await send()
-        } catch (e) {
-          lastError = e instanceof Error ? `${model}: ${e.message}` : `${model}: request failed`
-          continue
-        }
-      } else {
-        lastError = `AI provider error (${res.status}) on ${model}: ${text}`
-        if (modelUnavailableError(res.status, text)) continue
-        throw new Error('The assistant could not get a reply. Try again shortly.')
-      }
-    }
-    if (!res.ok) {
-      const text = await res.text().catch(() => '')
-      lastError = `AI provider error (${res.status}) on ${model}: ${text}`
-      if (modelUnavailableError(res.status, text)) continue
-      if (res.status === 401 || res.status === 403) {
-        throw new Error('AI is not authorized on this deployment.')
-      }
-      throw new Error('The assistant could not get a reply. Try again shortly.')
-    }
-    const json = (await res.json()) as {
-      choices?: { message?: { content?: string | null; reasoning?: string | null } }[]
-    }
-    const content = extractAssistantText(json, Boolean(opts.jsonObject))
-    if (content) return { content, model }
-    lastError = `${model} returned an empty reply`
   }
-  console.error('[chatComplete] all models failed:', lastError)
-  throw new Error(BUSY_MESSAGE)
+  console.error('[chatComplete] nothing answered:', lastError)
+  throw new Error(message)
 }
 
 /** Parses the first JSON object out of a model reply. */

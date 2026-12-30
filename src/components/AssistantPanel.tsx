@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { AssistantCard, AssistantLinkButton } from '~/components/AssistantCard'
-import { useAssistantSession, type ChatTurn } from '~/components/AssistantSession'
+import { AssistantCard, AssistantLinkButton, FileThumb } from '~/components/AssistantCard'
+import { MAX_FILES, useAssistantSession, type ChatTurn } from '~/components/AssistantSession'
+import { useVoice } from '~/components/useVoice'
 import { ASSISTANT_STEPS, suggestionsFor } from '~/lib/assistant-actions'
+import { MEDIA_PICK } from '~/lib/media-files'
+import { progressWords } from '~/lib/media-upload'
 
 function IconButton({ label, children, ...rest }: { label: string; children: ReactNode; disabled?: boolean; pressed?: boolean; onClick: () => void }) {
   return (
@@ -44,6 +47,24 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
   const panel = useRef<HTMLElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const [over, setOver] = useState(false)
+  const draft = useRef(session.draft)
+  draft.current = session.draft
+  const { setDraft } = session
+  const voice = useVoice(
+    useCallback(
+      (heard: string) => {
+        setDraft([draft.current.trim(), heard].filter(Boolean).join(' ').slice(0, 4000))
+        input.current?.focus()
+      },
+      [setDraft],
+    ),
+  )
+  const { cancel: stopVoice } = voice
+  useEffect(() => {
+    if (!panelOpen) stopVoice()
+  }, [panelOpen, stopVoice])
 
   // Only move focus when Ask opened it, not when a page change draws it again.
   useEffect(() => {
@@ -53,7 +74,7 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
   useEffect(() => {
     const el = log.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [turns.length, steps.length, busy, session.error, session.stopped, historyOpen, panelOpen])
+  }, [turns.length, turns.at(-1)?.cards?.length, steps.length, busy, session.error, session.stopped, historyOpen, panelOpen])
 
   // The box grows with the text, up to a point.
   useEffect(() => {
@@ -79,11 +100,34 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
   const ask = (text: string) => session.ask(text, screenLabel)
   const suggestions = suggestionsFor(screen)
   const last = turns.at(-1)
+  const { files } = session
+  const notReady = files.some((f) => !f.media)
+  const recording = voice.state !== 'idle'
   const unanswered = !busy && !session.error && last?.role === 'user'
   const waiting = last?.cards?.some((c) => c.status !== 'done' && c.status !== 'declined' && c.status !== 'opened')
 
   return (
-    <section ref={panel} className="nx-ai-panel" aria-label="AI assistant" tabIndex={-1}>
+    <section
+      ref={panel}
+      className="nx-ai-panel"
+      aria-label="AI assistant"
+      tabIndex={-1}
+      data-over={over || undefined}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setOver(true)
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false)
+      }}
+      onDrop={(e) => {
+        setOver(false)
+        if (!e.dataTransfer.files.length) return
+        e.preventDefault()
+        session.attach(e.dataTransfer.files)
+      }}
+    >
       <header className="nx-ai-head">
         <div>
           <h2>Assistant</h2>
@@ -125,13 +169,20 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
             <div className="nx-ai-hello">
               <img src="/dolphin/happy.webp" alt="" width={124} height={124} />
               <h3>What can I take off your list?</h3>
-              <p>Pick a job, or say it in your own words. Nothing happens until you say yes.</p>
+              <p>Pick a job, type, speak, or send a photo or video. Nothing happens until you say yes.</p>
             </div>
           ) : null}
 
           {turns.map((turn, index) =>
             turn.role === 'user' ? (
               <div key={index} className="nx-ai-said">
+                {turn.files ? (
+                  <span className="nx-ai-sent-files">
+                    {turn.files.map((f) => (
+                      <FileThumb key={f.url} media={f} />
+                    ))}
+                  </span>
+                ) : null}
                 {turn.content}
               </div>
             ) : (
@@ -218,6 +269,22 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
           ask(session.draft)
         }}
       >
+        {files.length ? (
+          <ul className="nx-ai-files" aria-label="Attached">
+            {files.map((f) => (
+              <li key={f.id} data-error={f.error ? true : undefined}>
+                {f.media ? <FileThumb media={f.media} /> : <span className="nx-ai-thumb" aria-hidden />}
+                <span className="nx-ai-file-words">
+                  <strong>{f.name}</strong>
+                  <span>{f.error ?? (f.progress ? progressWords(f.progress) : 'Ready')}</span>
+                </span>
+                <IconButton label={`Take out ${f.name}`} onClick={() => session.detach(f.id)}>
+                  <path d="m7 7 10 10M17 7 7 17" />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         <textarea
           ref={input}
           rows={1}
@@ -226,6 +293,12 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
           value={session.draft}
           maxLength={4000}
           onChange={(e) => session.setDraft(e.target.value)}
+          onPaste={(e) => {
+            // Copied web pages bring text and a picture: then the text is what was meant.
+            if (!e.clipboardData.files.length || e.clipboardData.types.includes('text/plain')) return
+            e.preventDefault()
+            session.attach(e.clipboardData.files)
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault()
@@ -233,20 +306,83 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
             }
           }}
         />
-        {busy ? (
-          <button type="button" className="nx-btn nx-btn-ghost" onClick={session.stop}>
-            Stop
-          </button>
+        {recording ? (
+          <div className="nx-ai-voice" role="status">
+            <span className="nx-ai-voice-dot" style={{ transform: `scale(${1 + voice.level})` }} aria-hidden />
+            <span className="nx-ai-voice-words">
+              {voice.state === 'starting'
+                ? 'Allow the microphone to start'
+                : voice.state === 'writing'
+                  ? 'Writing it down…'
+                  : `Listening ${Math.floor(voice.seconds / 60)}:${String(voice.seconds % 60).padStart(2, '0')}`}
+            </span>
+            {voice.state === 'writing' ? null : (
+              <button type="button" className="nx-btn nx-btn-ghost" onClick={voice.cancel}>
+                Cancel
+              </button>
+            )}
+            {voice.state === 'listening' ? (
+              <button type="button" className="nx-btn nx-btn-primary" onClick={voice.done}>
+                Done
+              </button>
+            ) : null}
+          </div>
         ) : (
-          <button type="submit" className="nx-ai-send" aria-label="Send" disabled={!session.draft.trim()}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M12 19V5M6 11l6-6 6 6" />
-            </svg>
-          </button>
+          <div className="nx-ai-tools">
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              multiple
+              accept={MEDIA_PICK}
+              aria-label="Photo or video file"
+              onChange={(e) => {
+                if (e.target.files) session.attach([...e.target.files])
+                e.target.value = ''
+              }}
+            />
+            <IconButton label="Add a photo or video" disabled={files.length >= MAX_FILES} onClick={() => picker.current?.click()}>
+              <rect x="3.5" y="5" width="17" height="14" rx="3" />
+              <circle cx="9" cy="10" r="1.6" />
+              <path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4" />
+            </IconButton>
+            <IconButton label="Speak" onClick={() => void voice.start()}>
+              <rect x="9" y="3.5" width="6" height="11" rx="3" />
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5" />
+            </IconButton>
+            <span className="nx-ai-tools-gap" />
+            {busy ? (
+              <button type="button" className="nx-btn nx-btn-ghost" onClick={session.stop}>
+                Stop
+              </button>
+            ) : (
+              <button
+                type="submit"
+                className="nx-ai-send"
+                aria-label="Send"
+                disabled={notReady || (!session.draft.trim() && !files.length)}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M12 19V5M6 11l6-6 6 6" />
+                </svg>
+              </button>
+            )}
+          </div>
         )}
       </form>
+      {voice.error ? (
+        <div className="nx-ai-error" role="alert">
+          <span>{voice.error}</span>
+          <button type="button" className="nx-btn nx-btn-ghost" onClick={voice.clearError}>
+            OK
+          </button>
+        </div>
+      ) : null}
       <p className="nx-ai-note">
-        {screen === 'website' ? 'Changes stay in your draft until you publish.' : 'Emails and private notes are never shared.'}
+        {recording
+          ? 'Your AI provider turns this into text. You read it before you send it.'
+          : screen === 'website' ? 'Changes stay in your draft until you publish.'
+            : 'Emails and private notes are never shared.'}
       </p>
     </section>
   )

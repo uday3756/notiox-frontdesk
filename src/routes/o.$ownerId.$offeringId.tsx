@@ -81,6 +81,8 @@ function PublicOfferingPage() {
 
   return (
     <main style={{ maxWidth: 720, margin: '2rem auto', padding: '0 1rem' }}>
+      {/* A private offering is for people who were sent the link, not for search engines. */}
+      {offering.visibility === 'private' ? <meta name="robots" content="noindex" /> : null}
       {offering.image_url && (
         <img
           src={offering.image_url}

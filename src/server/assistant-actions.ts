@@ -4,6 +4,7 @@ import {
   impactGrew,
   newWords,
   offeringDetail,
+  offeringsNamedIn,
   offeringsCalled,
   removalImpact,
   splitSiteNotes,
@@ -14,14 +15,17 @@ import {
 } from '~/lib/assistant-actions'
 import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { normalizeFrontdeskFeatures } from '~/lib/frontdesk-features'
-import { isHttpUrl } from '~/lib/offering-format'
+import { choosePlace, mediaPlaces, placeOnSite, takeOffSite, type Placed } from '~/lib/media-places'
+import type { UploadedMedia } from '~/lib/media-files'
+import { isHttpUrl, VISIBILITIES, visibilityNote } from '~/lib/offering-format'
 import { applySiteAssistantEdits } from '~/lib/site-assistant'
 import { SITE_COLOR_KEYS, siteFingerprint, type SiteConfig } from '~/lib/site-config'
 import type { OwnerClient, OwnerOffering } from '~/lib/types'
 import { loadAssistantSite, saveAssistantDraft } from '~/server/assistant-site'
 import { requireFeature, resolveDeskFromToken, type DeskContext } from '~/server/desk-scope'
 import { loadWorkspace, type WorkspaceBlob } from '~/server/fd-store'
-import { removeOwnerOffering, writeOwnerOffering } from '~/server/offering-write'
+import { removeOwnerOffering, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
+import { isOwnUpload } from '~/server/media-bucket'
 
 const MAX_CARDS = 5
 
@@ -51,7 +55,7 @@ function removalAction(offering: OwnerOffering, blob: WorkspaceBlob): AssistantA
   }
 }
 
-function createAction(raw: unknown, offerings: OwnerOffering[], problems: string[]): AssistantAction | null {
+function createAction(raw: unknown, offerings: OwnerOffering[], problems: string[], cover?: string): AssistantAction | null {
   const value = record(raw)
   const title = text(value.title, 120)
   if (!title) return null
@@ -71,8 +75,26 @@ function createAction(raw: unknown, offerings: OwnerOffering[], problems: string
     mode,
     place: mode === 'onsite' ? place : undefined,
     onlineUrl: mode === 'online' ? onlineUrl : undefined,
+    ...(cover ? { imageUrl: cover } : {}),
   }
   return { kind: 'create-offering', id: crypto.randomUUID(), offering }
+}
+
+/** Who can see an offering, for each one asked about. `skip` is the one being created in the same reply. */
+function shareActions(raw: unknown, offerings: OwnerOffering[], problems: string[], skip?: string): AssistantAction[] {
+  const actions = new Map<string, AssistantAction>()
+  for (const item of Array.isArray(raw) ? raw : raw ? [raw] : []) {
+    const name = names(item)[0]
+    if (!name || name === skip) continue
+    const to = VISIBILITIES.find((v) => v === record(item).to)
+    const match = offeringsCalled(name, offerings)
+    if (!match.length) problems.push(`I could not find an offering called “${name}”.`)
+    for (const o of match) {
+      if (o.visibility === to) problems.push(`“${o.title}” is already ${to === 'draft' ? 'a draft' : to}.`)
+      else actions.set(o.id, { kind: 'share-offering', offeringId: o.id, title: o.title, now: o.visibility, ...(to ? { to } : {}) })
+    }
+  }
+  return [...actions.values()]
 }
 
 function emailAction(raw: unknown, clients: OwnerClient[], problems: string[]): AssistantAction | null {
@@ -137,6 +159,7 @@ export function proposeActions(input: {
   blob: WorkspaceBlob
   clients: OwnerClient[]
   createOffering: unknown
+  shareOffering: unknown
   /** Offerings the owner named themselves, used when the model leaves them out. */
   namedForRemoval: OwnerOffering[]
   removeOfferings: unknown
@@ -144,11 +167,14 @@ export function proposeActions(input: {
   edits: Record<string, unknown> | null
   site: SiteConfig | null
   siteOpts: ReturnType<typeof siteOptions>
+  /** Files the message is about, and what the owner said about them. */
+  files?: { media: UploadedMedia[]; text: string; suggested: string[] }
 }) {
   const on = normalizeFrontdeskFeatures(input.desk.doctor.frontdesk_features)
   const offerings = input.blob.offerings || []
   const actions: (AssistantAction | null)[] = []
   const problems: string[] = []
+  let files = input.files?.media ?? []
   if (on.offerings) {
     const removals = new Map(input.namedForRemoval.map((o) => [o.id, o]))
     if (!removals.size) {
@@ -159,10 +185,45 @@ export function proposeActions(input: {
       }
     }
     for (const o of removals.values()) actions.push(removalAction(o, input.blob))
-    actions.push(createAction(input.createOffering, offerings, problems))
+    const cover = files.find((f) => f.type === 'image')
+    const create = createAction(input.createOffering, offerings, problems, cover?.url)
+    actions.push(create)
+    actions.push(...shareActions(input.shareOffering, offerings, problems, create?.kind === 'create-offering' ? create.offering.title : undefined))
+    if (create && cover) files = files.filter((f) => f !== cover)
   }
   if (on.storefront) actions.push(siteAction(input.edits, input.site, input.siteOpts, problems))
-  if (on.email) actions.push(emailAction(input.email, input.clients, problems))
+  const email = on.email ? emailAction(input.email, input.clients, problems) : null
+  actions.push(email)
+  if (email && files.length) problems.push('I cannot put a photo or video in an email from here yet. Add it in Email.')
+  else if (files.length && !input.namedForRemoval.length) {
+    const site = on.storefront ? input.site : null
+    const covers = on.offerings ? offerings : []
+    const taken: string[] = []
+    files.forEach((media, i) => {
+      const places = mediaPlaces(media, site, covers)
+      const chosen = choosePlace({
+        text: input.files!.text,
+        media,
+        places,
+        site,
+        named: offeringsNamedIn(input.files!.text, covers),
+        suggested: input.files!.suggested[i],
+        taken,
+      })
+      if (!chosen) {
+        problems.push(
+          on.storefront && !site
+            ? 'I have your file, but I could not open your website draft just now. Ask me again in a minute.'
+            : media.type === 'image' && covers.length
+              ? 'Which offering is this photo for? Tell me its name and I will make it the cover.'
+              : 'I have your file, but there is nowhere to put it yet.',
+        )
+        return
+      }
+      taken.push(chosen.place)
+      actions.push({ kind: 'place-media', media, places, ...chosen, alt: '' })
+    })
+  }
   return {
     actions: actions.filter((a): a is AssistantAction => Boolean(a)).slice(0, MAX_CARDS),
     problems: [...new Set(problems)],
@@ -171,10 +232,27 @@ export function proposeActions(input: {
 
 const short = (max: number) => z.string().trim().max(max)
 
+export const uploadedMedia = z.object({
+  type: z.enum(['image', 'video']),
+  url: z.url().max(1000),
+  path: z.string().max(400),
+  name: z.string().max(80),
+})
+
 const runInput = z.object({
   accessToken: z.string().min(10).optional(),
   /** The draft open in the builder, when it is open. It is returned changed, not saved. */
   site: z.unknown().optional(),
+  /** Where the same file was put before, when the owner is moving it. */
+  from: z
+    .object({
+      place: short(200),
+      sectionId: short(80).optional(),
+      before: z
+        .object({ type: z.enum(['image', 'video']), url: short(2000), alt: short(300), posterUrl: short(2000).optional() })
+        .optional(),
+    })
+    .optional(),
   action: z.discriminatedUnion('kind', [
     z.object({
       kind: z.literal('create-offering'),
@@ -187,7 +265,13 @@ const runInput = z.object({
         mode: z.enum(['onsite', 'online']).optional(),
         place: short(200).optional(),
         onlineUrl: short(500).optional(),
+        imageUrl: short(1000).optional(),
       }),
+    }),
+    z.object({
+      kind: z.literal('share-offering'),
+      offeringId: z.string().min(1),
+      to: z.enum(['draft', 'private', 'public']),
     }),
     z.object({
       kind: z.literal('remove-offering'),
@@ -200,6 +284,12 @@ const runInput = z.object({
         inGoogle: z.boolean(),
       }),
     }),
+    z.object({
+      kind: z.literal('place-media'),
+      media: uploadedMedia,
+      place: short(200).min(1),
+      alt: short(300),
+    }),
     z.object({ kind: z.literal('edit-site'), edits: z.record(z.string(), z.unknown()) }),
   ]),
 })
@@ -210,6 +300,72 @@ export type ActionResult = {
   link?: AssistantLink
   /** The open website draft with the change in it. */
   site?: SiteConfig
+  placed?: Placed
+  url?: string
+  /** What to ask the owner next. */
+  next?: AssistantAction
+}
+
+type PlaceRequest = Pick<z.infer<typeof runInput>, 'from' | 'site'> & {
+  action: Extract<z.infer<typeof runInput>['action'], { kind: 'place-media' }>
+}
+
+/** Puts an uploaded file in the website draft or on an offering, taking it out of where it was first. */
+async function placeMedia(desk: DeskContext, blob: WorkspaceBlob, accessToken: string, data: PlaceRequest): Promise<ActionResult> {
+  const { action, from } = data
+  if (!isOwnUpload(action.media.url, desk.doctor.id)) throw new Error('That file is not one you uploaded here.')
+  const offerings = blob.offerings || []
+  const offeringAt = (place?: string) =>
+    place?.startsWith('offering:') ? offerings.find((o) => `offering:${o.id}` === place) : undefined
+  const setCover = (o: OwnerOffering, imageUrl: string) =>
+    writeOwnerOffering(accessToken, { id: o.id, title: o.title, description: o.description ?? '', imageUrl })
+  const toOffering = action.place.startsWith('offering:')
+  const gone: ActionResult = { ok: false, note: 'That place is not there any more. Choose another one.' }
+  const target = offeringAt(action.place)
+  if (toOffering && !target) return gone
+  if (toOffering && action.media.type !== 'image') return { ok: false, note: 'An offering cover has to be a photo.' }
+  const old = offeringAt(from?.place)
+  if (toOffering || old) requireFeature(desk, 'offerings')
+
+  const leavesSite = Boolean(from && !from.place.startsWith('offering:'))
+  let placed: Placed = { place: action.place, ...(target?.image_url ? { before: { type: 'image', url: target.image_url, alt: '' } } : {}) }
+  let changedSite: SiteConfig | undefined
+  if (!toOffering || leavesSite) {
+    requireFeature(desk, 'storefront')
+    const { slug, site, businessName, email } = await loadAssistantSite(desk.doctor, blob, data.site)
+    const opts = siteOptions(slug, businessName, email, desk.doctor.timezone)
+    let next = leavesSite ? takeOffSite(site, from!, action.media.url, opts) : site
+    if (!toOffering) {
+      const done = placeOnSite(next, action.place, { type: action.media.type, url: action.media.url, alt: action.alt }, opts)
+      if (!done) return gone
+      next = done.site
+      placed = done.placed
+    }
+    if (data.site) changedSite = next
+    else if (siteFingerprint(next) !== siteFingerprint(site)) {
+      const written = await saveAssistantDraft(desk.doctor.id, slug, next)
+      if (!written.ok) return { ok: false, note: `The draft was not saved: ${written.error}` }
+    }
+  }
+  if (old && old.id !== target?.id && old.image_url === action.media.url) await setCover(old, from?.before?.url ?? '')
+  if (target) {
+    await setCover(target, action.media.url)
+    return {
+      ok: true,
+      note: `It is the cover of “${target.title}”.`,
+      link: { to: '/offerings', label: 'Open it', focus: target.id },
+      placed,
+      site: changedSite,
+    }
+  }
+  return {
+    ok: true,
+    note: changedSite
+      ? 'It is in the open draft. Save the draft to keep it.'
+      : 'Saved in your website draft. Your live site is the same until you publish.',
+    ...(changedSite ? { site: changedSite } : { link: { to: '/storefront' as const, label: 'Open Website' } }),
+    placed,
+  }
 }
 
 /** Runs one card after the owner pressed its button. Everything is checked again first. */
@@ -223,11 +379,27 @@ export const runAssistantAction = createServerFn({ method: 'POST' })
 
     if (action.kind === 'create-offering') {
       requireFeature(desk, 'offerings')
-      const { offering } = await writeOwnerOffering(data.accessToken, { ...action.offering, newId: action.id })
+      const cover = action.offering.imageUrl
+      if (cover && !isOwnUpload(cover, desk.doctor.id)) throw new Error('That photo is not one you uploaded here.')
+      const { offering } = await writeOwnerOffering(data.accessToken, { ...action.offering, newId: action.id, visibility: 'draft' })
+      const isDraft = offering.visibility === 'draft'
       return {
         ok: true,
-        note: `“${offering.title}” is in Offerings.`,
+        note: isDraft ? `“${offering.title}” is saved as a draft. Only you can see it.` : `“${offering.title}” is in Offerings.`,
         link: { to: '/offerings', label: 'Open it', focus: offering.id },
+        ...(isDraft ? { next: { kind: 'share-offering', offeringId: offering.id, title: offering.title, now: 'draft' } } : {}),
+      }
+    }
+
+    if (action.kind === 'share-offering') {
+      requireFeature(desk, 'offerings')
+      const { offering, before, url } = await setOwnerOfferingVisibility(data.accessToken, action.offeringId, action.to)
+      const hasWebsite = normalizeFrontdeskFeatures(desk.doctor.frontdesk_features).storefront
+      return {
+        ok: true,
+        note: visibilityNote(offering.title, before, action.to, hasWebsite),
+        link: { to: '/offerings', label: 'Open it', focus: offering.id },
+        ...(action.to === 'draft' ? {} : { url }),
       }
     }
 
@@ -246,6 +418,8 @@ export const runAssistantAction = createServerFn({ method: 'POST' })
         note: `“${offering.title}” is removed. If it is on your live website, publish from Website to take it off there.`,
       }
     }
+
+    if (action.kind === 'place-media') return placeMedia(desk, blob, data.accessToken, { ...data, action })
 
     requireFeature(desk, 'storefront')
     const { slug, site, businessName, email } = await loadAssistantSite(desk.doctor, blob, data.site)

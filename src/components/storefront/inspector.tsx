@@ -8,6 +8,7 @@ import {
   TwoCol,
   linesToList,
 } from '~/components/storefront/fields'
+import type { uploadMedia } from '~/lib/media-upload'
 import type { Selection } from '~/components/storefront/layer-tree'
 import {
   FONT_OPTIONS,
@@ -32,7 +33,7 @@ export interface InspectorProps {
   pages: Page[]
   selection: Selection
   setSite: (mutate: (site: SiteConfig) => SiteConfig) => void
-  onUpload: (file: File) => Promise<{ url: string; type: 'image' | 'video' }>
+  onUpload: typeof uploadMedia
   onSelectionChange: (selection: Selection) => void
 }
 

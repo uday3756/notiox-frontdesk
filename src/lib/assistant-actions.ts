@@ -1,8 +1,11 @@
 import { bookingStatus, type Booking } from '~/lib/desk'
+import type { MediaPlace, Placed } from '~/lib/media-places'
+import type { UploadedMedia } from '~/lib/media-files'
 import type { SiteConfig } from '~/lib/site-config'
 import type {
   OfferingKind,
   OfferingMode,
+  OfferingVisibility,
   OwnerOffering,
   OwnerOfferingSection,
   OwnerOfferingSession,
@@ -20,6 +23,8 @@ export type OfferingFields = {
   mode?: OfferingMode
   place?: string
   onlineUrl?: string
+  /** Cover photo the owner attached. */
+  imageUrl?: string
 }
 
 /** Website edits as the model wrote them. They are checked each time they are applied. */
@@ -31,8 +36,25 @@ export type RemovalImpact = { sections: number; sessions: number; bookings: numb
 
 export type AssistantAction =
   | { kind: 'create-offering'; id: string; offering: OfferingFields }
+  | {
+      kind: 'share-offering'
+      offeringId: string
+      title: string
+      now: OfferingVisibility
+      /** Not set while the owner is still being asked. */
+      to?: OfferingVisibility
+    }
   | { kind: 'remove-offering'; offeringId: string; title: string; detail: string; impact: RemovalImpact }
   | { kind: 'edit-site'; edits: SiteEdits; changes: string[]; words: string[]; colors: string[] }
+  | {
+      kind: 'place-media'
+      media: UploadedMedia
+      /** Where it goes, by id. The owner can choose another on the card. */
+      place: string
+      places: MediaPlace[]
+      why: string
+      alt: string
+    }
   | { kind: 'draft-email'; subject: string; body: string; everyone: boolean; clientIds: string[]; names: string[] }
 
 /** `failed` keeps its button, so the owner can try again. */
@@ -46,6 +68,10 @@ export type ActionCard = {
   status: CardStatus
   note?: string
   link?: AssistantLink
+  /** The page to send people, when they can open it. */
+  url?: string
+  /** Where a photo or video went, so it can be moved and what was there put back. */
+  placed?: Placed
 }
 
 export type AssistantReply = {
@@ -219,7 +245,7 @@ const CLAIM = new RegExp(
     `(?:^|[.!?\\n]\\s*)(?:done|all set|${DID})\\b`,
     `\\bI(?:['’]ve| have)?(?: just| already| now)* (?:${DID}|booked|scheduled|saved|applied|set up)\\b`,
     `\\b(?:has|have) (?:now |just |already )?been (?:${DID})\\b`,
-    `\\b(?:is|are) now (?:${DID})\\b`,
+    `\\b(?:is|are) now (?:${DID}|public|private|live|a draft)\\b`,
     `\\b(?:was|were) (?:sent|emailed|removed|deleted|published)\\b`,
   ].join('|'),
   'i',
@@ -233,9 +259,11 @@ export function claimsItIsDone(reply: string) {
 export const NOTHING_CHANGED = 'I have not changed or sent anything.'
 
 const LEAD: Record<AssistantAction['kind'], string> = {
-  'create-offering': 'Here is the offering. Check it, then press Create.',
+  'create-offering': 'Here is the offering. Check it, then press Create draft.',
+  'share-offering': 'Who should see it?',
   'remove-offering': 'Is this the one to remove?',
   'edit-site': 'Here is what I would change on your website.',
+  'place-media': 'Here is where I would put it.',
   'draft-email': 'Here is a draft. Nothing is sent until you send it from Email.',
 }
 
@@ -248,8 +276,13 @@ export function replyForActions(reply: string, actions: AssistantAction[]) {
 
 export function actionTitle(action: AssistantAction) {
   if (action.kind === 'create-offering') return `Create “${action.offering.title}”`
+  if (action.kind === 'share-offering') {
+    if (!action.to) return `Shall I make “${action.title}” public?`
+    return action.to === 'draft' ? `Turn “${action.title}” back into a draft` : `Make “${action.title}” ${action.to}`
+  }
   if (action.kind === 'remove-offering') return `Remove “${action.title}”`
   if (action.kind === 'edit-site') return 'Change the website draft'
+  if (action.kind === 'place-media') return `Place your ${action.media.type === 'video' ? 'video' : 'photo'}`
   return `Email draft: ${action.subject}`
 }
 
@@ -263,10 +296,25 @@ const STATUS_WORDS: Record<CardStatus, string> = {
 }
 
 /** What the model is told about earlier cards, so it does not guess whether they happened. */
-export function turnForModel(turn: { content: string; cards?: ActionCard[] }) {
+export function turnForModel(turn: { content: string; cards?: ActionCard[]; files?: UploadedMedia[] }) {
+  if (turn.files?.length) {
+    return `${turn.content.slice(0, 3500)}\n[Attached: ${turn.files.map((f) => `${f.type === 'video' ? 'video' : 'photo'} “${f.name}”`).join(', ')}]`
+  }
   if (!turn.cards?.length) return turn.content
   const cards = turn.cards.map((c) => `[Card: ${actionTitle(c.action)}. Status: ${STATUS_WORDS[c.status]}.]`)
   return `${turn.content.slice(0, 3000)}\n${cards.join('\n')}`
+}
+
+const YES_WORDS = "(?:yes|yeah|yep|sure|ok|okay|please|do it|go ahead|yes please)"
+
+/** A short typed or spoken answer to “Shall I make it public?”. Anything longer goes to the assistant. */
+export function answerToShare(text: string): OfferingVisibility | 'skip' | null {
+  const said = text.toLowerCase().replace(/['’]/g, '').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const is = (pattern: string) => new RegExp(`^(?:${YES_WORDS} )*(?:${pattern})(?: please)?$`).test(said)
+  if (is('(?:no )?(?:skip(?: it)?|no|nope|not now|not yet|later|leave it|(?:keep|leave) it (?:as|in) (?:a |the )?draft|no thanks)')) return 'skip'
+  if (is('(?:make|keep|move|set) it (?:to )?private|private(?: link)?|(?:only )?by link|link only')) return 'private'
+  if (is(`${YES_WORDS}|(?:(?:make|move|set) it (?:to )?)?public|(?:go|make it) live|publish it`)) return 'public'
+  return null
 }
 
 /** An email written as plain text, as the Email page's HTML. */

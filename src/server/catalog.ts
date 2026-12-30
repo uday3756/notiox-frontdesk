@@ -1,6 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
 import { env, hasSupabase } from '~/lib/env'
+import { isShared } from '~/lib/offering-format'
 import { offeringShareUrl } from '~/lib/offerings'
 import type {
   OwnerOffering,
@@ -20,7 +21,7 @@ import {
   upsertGoogleEvent,
 } from '~/server/google-calendar'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
-import { removeOwnerOffering, writeOwnerOffering } from '~/server/offering-write'
+import { removeOwnerOffering, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { sendMail } from '~/server/smtp'
 
@@ -43,6 +44,8 @@ function catalogFrom(blob: {
     planLinks: blob.offeringPlanLinks || [],
   }
 }
+
+const visibilityInput = z.enum(['draft', 'private', 'public'])
 
 /** Empty string clears the field; undefined leaves it as it was. */
 const optionalText = z.string().max(2000).optional()
@@ -103,11 +106,19 @@ export const upsertOffering = createServerFn({ method: 'POST' })
       startsOn: optionalDate,
       endsOn: optionalDate,
       term: z.enum(['monthly', 'fixed', '']).optional(),
+      visibility: visibilityInput.optional(),
     }),
   )
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
     return writeOwnerOffering(data.accessToken, data)
+  })
+
+export const setOfferingVisibility = createServerFn({ method: 'POST' })
+  .validator(tokenInput.extend({ id: z.string().min(1), visibility: visibilityInput }))
+  .handler(async ({ data }) => {
+    if (!data.accessToken) throw new Error('Sign in required')
+    return setOwnerOfferingVisibility(data.accessToken, data.id, data.visibility)
   })
 
 export const deleteOffering = createServerFn({ method: 'POST' })
@@ -376,7 +387,7 @@ export const getPublicOffering = createServerFn({ method: 'GET' })
     if (!doctor) throw new Error('Offering not found')
     const { blob } = splitDoctorNotes(doctor.notes)
     const offering = (blob.offerings || []).find((o) => o.id === data.offeringId)
-    if (!offering) throw new Error('Offering not found')
+    if (!offering || !isShared(offering)) throw new Error('Offering not found')
     const sections = (blob.offeringSections || []).filter((s) => s.offering_id === offering.id)
     // Join links are for booked clients only, so they never leave the server here.
     const sessions = (blob.offeringSessions || [])

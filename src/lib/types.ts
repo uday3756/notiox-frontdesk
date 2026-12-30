@@ -156,6 +156,9 @@ export interface OwnerSmtpPublic {
   hasPass: boolean
 }
 
+/** draft: only the owner. private: anyone with the link. public: also on the website. */
+export type OfferingVisibility = 'draft' | 'private' | 'public'
+
 export type OfferingKind = 'class' | 'session' | 'meeting' | 'program' | 'other'
 
 export interface OwnerOffering {
@@ -180,6 +183,8 @@ export interface OwnerOffering {
   starts_on: string | null
   ends_on: string | null
   term: OfferingTerm | null
+  /** Offerings saved before this existed are public. */
+  visibility: OfferingVisibility
   created_at: string
   updated_at: string
 }

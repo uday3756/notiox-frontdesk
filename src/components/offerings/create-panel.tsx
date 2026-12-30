@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { fileToBase64 } from '~/lib/file-base64'
+import { IMAGE_PICK } from '~/lib/media-files'
+import { uploadMedia } from '~/lib/media-upload'
 import { clearOfferingDraft, loadOfferingDraft, saveOfferingDraft } from '~/lib/offering-draft'
 import { formatPlanPrice, isHttpUrl } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
-import type { OfferingKind, OfferingMode, OfferingTerm, OwnerOffering, OwnerPlan } from '~/lib/types'
+import type { OfferingKind, OfferingMode, OfferingTerm, OfferingVisibility, OwnerOffering, OwnerPlan } from '~/lib/types'
 import {
   linkPlanToOffering,
   unlinkPlanFromOffering,
   upsertOffering,
   upsertPlan,
 } from '~/server/catalog'
-import { uploadStorefrontMedia } from '~/server/storefront-media'
 
 const STEPS = ['Images', 'Title', 'Description', 'Prices & plans', 'Format', 'Schedule', 'Review'] as const
 type Step = (typeof STEPS)[number]
@@ -124,7 +124,6 @@ function savedValues(editing: OwnerOffering | null, planIds: string[]): FormValu
   }
 }
 
-const IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/avif,image/gif'
 
 export function OfferingCreatePanel(props: {
   editing: OwnerOffering | null
@@ -136,7 +135,7 @@ export function OfferingCreatePanel(props: {
   onClose: (kept: boolean) => void
   /** Discards the kept typing and shows a fresh form. */
   onStartOver: () => void
-  onSaved: (offeringId: string, shareUrl: string) => Promise<void>
+  onSaved: (offering: OwnerOffering, shareUrl: string) => Promise<void>
   onPlansChanged: () => Promise<void>
 }) {
   const { editing, draftKey } = props
@@ -148,6 +147,8 @@ export function OfferingCreatePanel(props: {
     return stored && { ...saved, basePlanIds: saved.planIds, ...stored }
   })
   const initial = draft ?? saved
+  // What the assistant wrote is saved as a draft: nobody else sees it before the owner decides.
+  const byAssistant = !editing && Boolean(draft?.byAssistant)
   const [step, setStep] = useState<Step>(draft?.step ?? 'Images')
   const [furthest, setFurthest] = useState(draft?.furthest ?? (editing ? STEPS.length - 1 : 0))
   const [title, setTitle] = useState(initial.title)
@@ -211,6 +212,7 @@ export function OfferingCreatePanel(props: {
     furthest,
     planCurrency,
     basePlanIds: saved.planIds,
+    ...(byAssistant ? { byAssistant } : {}),
   } satisfies FormDraft)
 
   useEffect(() => {
@@ -246,17 +248,7 @@ export function OfferingCreatePanel(props: {
     setFurthest((f) => Math.max(f, targetIndex))
   }
 
-  async function uploadImage(file: File): Promise<string> {
-    if (!file.type.startsWith('image/')) {
-      throw new Error('Choose an image file (JPG, PNG, WebP, AVIF or GIF).')
-    }
-    const accessToken = (await getAccessToken()) || undefined
-    const result = await uploadStorefrontMedia({
-      data: { accessToken, filename: file.name, contentType: file.type, data: await fileToBase64(file) },
-    })
-    if (result.type !== 'image') throw new Error('That file is not an image.')
-    return result.url
-  }
+  const uploadImage = async (file: File) => (await uploadMedia(file, { imagesOnly: true })).url
 
   async function onPickCover(file: File | undefined) {
     if (!file) return
@@ -321,7 +313,7 @@ export function OfferingCreatePanel(props: {
     }
   }
 
-  async function save() {
+  async function save(visibility?: OfferingVisibility) {
     const blocking = STEPS.find((s) => stepError[s])
     if (blocking) {
       setStep(blocking)
@@ -349,6 +341,7 @@ export function OfferingCreatePanel(props: {
           startsOn,
           endsOn,
           term: term ?? '',
+          visibility,
         },
       })
       const offeringId = result.offering.id
@@ -366,7 +359,7 @@ export function OfferingCreatePanel(props: {
         }
       }
       clearOfferingDraft(draftKey)
-      await props.onSaved(offeringId, result.url)
+      await props.onSaved(result.offering, result.url)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Save failed')
       setBusy(false)
@@ -380,7 +373,7 @@ export function OfferingCreatePanel(props: {
       void createPlan()
       return
     }
-    if (step === 'Review') void save()
+    if (step === 'Review') void save(byAssistant ? 'draft' : undefined)
     else goTo(STEPS[stepIndex + 1]!)
   }
 
@@ -406,7 +399,7 @@ export function OfferingCreatePanel(props: {
       {draft && changed && (
         <div className="nx-wizard-note nx-wizard-kept" role="status">
           <span>
-            {draft.byAssistant ? 'The assistant filled this in. Check each step before you create it.' : 'We kept what you typed last time.'}
+            {draft.byAssistant ? 'The assistant filled this in. Check each step before you save it.' : 'We kept what you typed last time.'}
           </span>
           <button
             type="button"
@@ -491,7 +484,7 @@ export function OfferingCreatePanel(props: {
               <input
                 ref={coverRef}
                 type="file"
-                accept={IMAGE_ACCEPT}
+                accept={IMAGE_PICK}
                 hidden
                 aria-label="Cover image file"
                 onChange={(e) => void onPickCover(e.target.files?.[0])}
@@ -528,7 +521,7 @@ export function OfferingCreatePanel(props: {
               <input
                 ref={galleryRef}
                 type="file"
-                accept={IMAGE_ACCEPT}
+                accept={IMAGE_PICK}
                 multiple
                 hidden
                 aria-label="More image files"
@@ -854,9 +847,19 @@ export function OfferingCreatePanel(props: {
         >
           ← Back
         </button>
+        {step === 'Review' && !editing && !byAssistant ? (
+          <button
+            type="button"
+            className="nx-btn nx-btn-ghost nx-wizard-draft"
+            disabled={busy || uploading !== null}
+            onClick={() => void save('draft')}
+          >
+            Save as draft
+          </button>
+        ) : null}
         {step === 'Review' ? (
           <button type="submit" className="nx-btn nx-btn-primary" disabled={busy || uploading !== null}>
-            {busy ? 'Saving…' : editing ? 'Save changes' : 'Create offering'}
+            {busy ? 'Saving…' : editing ? 'Save changes' : byAssistant ? 'Save as draft' : 'Create offering'}
           </button>
         ) : (
           <button type="submit" className="nx-btn nx-btn-primary" disabled={uploading !== null || busy}>

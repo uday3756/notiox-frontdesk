@@ -1063,6 +1063,7 @@ code {
   align-items: center;
   justify-content: space-between;
   gap: 0.4rem;
+  flex-wrap: wrap;
 }
 
 .nx-off-tag {
@@ -1074,6 +1075,82 @@ code {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.nx-off-seen {
+  background: var(--t-teal);
+  color: var(--t-teal-ink);
+}
+
+.nx-off-seen[data-seen='draft'] {
+  background: var(--nx-line);
+  color: var(--nx-ink);
+}
+
+.nx-off-seen[data-seen='private'] {
+  background: var(--t-violet);
+  color: var(--t-violet-ink);
+}
+
+.nx-seen {
+  display: grid;
+  gap: 0.55rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.nx-seen legend {
+  padding: 0 0 0.45rem;
+  font-weight: 700;
+}
+
+.nx-seen p {
+  margin: 0;
+}
+
+.nx-seen-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.nx-seen-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.75rem;
+  padding: 0 0.95rem;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 999px;
+  background: var(--nx-panel);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.nx-seen-row label[data-on] {
+  border-color: var(--nx-accent);
+  background: var(--nx-accent-soft);
+  color: var(--nx-accent-deep);
+}
+
+.nx-seen-row input {
+  accent-color: var(--nx-accent);
+}
+
+.nx-seen-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.nx-seen-link a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--nx-accent-deep);
 }
 
 .nx-off-code {
@@ -5782,10 +5859,9 @@ code {
 }
 
 .nx-ai-compose {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.35rem;
-  padding: 0.3rem;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.35rem;
   border: 1px solid var(--nx-line-strong);
   border-radius: 1.5rem;
   background: var(--nx-field);
@@ -5794,6 +5870,125 @@ code {
 .nx-ai-compose:has(textarea:focus-visible) {
   outline: 3px solid var(--nx-accent);
   outline-offset: 1px;
+}
+
+.nx-ai-tools,
+.nx-ai-voice {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+}
+
+.nx-ai-tools-gap,
+.nx-ai-voice-words {
+  flex: 1;
+}
+
+.nx-ai-voice {
+  gap: 0.5rem;
+  padding-left: 0.75rem;
+  color: var(--nx-ink);
+  font-size: 0.9rem;
+}
+
+.nx-ai-voice-dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--nx-danger);
+}
+
+.nx-ai-files {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 13rem;
+  margin: 0;
+  padding: 0.2rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.nx-ai-files li {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.35rem;
+  border-radius: 1rem;
+  background: var(--nx-sunk);
+}
+
+.nx-ai-files li[data-error] {
+  background: var(--t-rose-soft);
+  color: var(--t-rose-ink);
+}
+
+.nx-ai-file-words {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+
+.nx-ai-file-words strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nx-ai-thumb {
+  display: block;
+  width: 100%;
+  max-height: 11rem;
+  border-radius: 0.75rem;
+  background: var(--nx-sunk);
+  object-fit: cover;
+}
+
+.nx-ai-files .nx-ai-thumb {
+  width: 2.8rem;
+  height: 2.8rem;
+  flex: none;
+  background: var(--nx-field);
+}
+
+.nx-ai-sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+
+.nx-ai-sent-files .nx-ai-thumb {
+  width: 5.5rem;
+  height: 5.5rem;
+}
+
+.nx-ai-field {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--nx-text-1);
+  font-size: 0.85rem;
+}
+
+.nx-shell .nx-ai-field select,
+.nx-shell .nx-ai-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 0.75rem;
+  background: var(--nx-field);
+  color: var(--nx-ink);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.nx-ai-panel[data-over] {
+  outline: 3px dashed var(--nx-accent);
+  outline-offset: -6px;
 }
 
 /* 16px, or iPhones zoom the page when it is tapped. */

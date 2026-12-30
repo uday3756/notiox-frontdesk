@@ -40,9 +40,13 @@ export type AssistantPayload = {
   reply: string
   edits: unknown
   createOffering: unknown
+  /** Who should see an offering: { title, to } or a list of them. */
+  shareOffering: unknown
   removeOfferings: unknown
   email: unknown
   choices: string[]
+  /** Place ids for attached files, in order. */
+  places: string[]
 }
 
 /** Up to four short answers for the owner to tap. */
@@ -72,7 +76,7 @@ export function isMachinePayload(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
   if (trimmed.startsWith('{') || trimmed.startsWith('[') || /^```(?:json)?/i.test(trimmed)) return true
-  return /"(?:addSections|addPages|removeSections|removePages|updatePages|createOffering|removeOfferings|edits|djAssistPages)"\s*:/.test(
+  return /"(?:addSections|addPages|removeSections|removePages|updatePages|createOffering|shareOffering|removeOfferings|edits|djAssistPages)"\s*:/.test(
     trimmed,
   )
 }
@@ -121,7 +125,7 @@ function scorePayload(value: unknown): number {
   let score = 1
   if (typeof record.reply === 'string') score += 4
   if ('edits' in record) score += 3
-  for (const key of ['createOffering', 'removeOfferings', 'email', 'choices']) if (key in record) score += 2
+  for (const key of ['createOffering', 'shareOffering', 'removeOfferings', 'email', 'choices']) if (key in record) score += 2
   if (EDIT_KEYS.some((key) => key in record)) score += 3
   return score
 }
@@ -171,9 +175,11 @@ export function parseAssistantPayload(content: string): AssistantPayload {
       reply: isMachinePayload(content) ? '' : plainText(content),
       edits: null,
       createOffering: null,
+      shareOffering: null,
       removeOfferings: null,
       email: null,
       choices: [],
+      places: [],
     }
   }
   const record = asRecord(best.value)
@@ -182,9 +188,11 @@ export function parseAssistantPayload(content: string): AssistantPayload {
     reply: replyFromRecord(record, content),
     edits: liftEdits(record),
     createOffering: record.createOffering ?? null,
+    shareOffering: record.shareOffering ?? null,
     removeOfferings: record.removeOfferings ?? null,
     email: record.email ?? null,
     choices: choiceList(record.choices),
+    places: (Array.isArray(record.places) ? record.places : [record.places]).map((p) => (typeof p === 'string' ? p : '')),
   }
 }
 

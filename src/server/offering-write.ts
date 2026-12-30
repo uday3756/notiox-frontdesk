@@ -1,6 +1,6 @@
 import { isHttpUrl } from '~/lib/offering-format'
 import { offeringShareUrl } from '~/lib/offerings'
-import type { OwnerOffering } from '~/lib/types'
+import type { OfferingVisibility, OwnerOffering } from '~/lib/types'
 import { loadWorkspace, saveWorkspacePatch } from '~/server/fd-store'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 
@@ -21,6 +21,8 @@ export type OfferingWrite = {
   startsOn?: string
   endsOn?: string
   term?: 'monthly' | 'fixed' | ''
+  /** A new offering is public unless this says otherwise. */
+  visibility?: OfferingVisibility
 }
 
 /** Same offering write the Offerings page uses. The assistant calls this too. */
@@ -80,6 +82,7 @@ export async function writeOwnerOffering(
     starts_on: startsOn,
     ends_on: endsOn,
     term,
+    visibility: data.visibility ?? prior?.visibility ?? 'public',
     updated_at: now,
   }
   let offering: OwnerOffering
@@ -92,6 +95,22 @@ export async function writeOwnerOffering(
   }
   await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { offerings })
   return { offering, url: offeringShareUrl(ctx.doctor.id, offering.id) }
+}
+
+/** Changes only who can see an offering. `before` is what it was, for telling the owner what is left to do. */
+export async function setOwnerOfferingVisibility(accessToken: string, id: string, visibility: OfferingVisibility) {
+  const ctx = await resolveOwnerFromToken(accessToken)
+  const db = createOwnerSupabase(accessToken)
+  const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+  const prior = (blob.offerings || []).find((o) => o.id === id)
+  if (!prior) throw new Error('That offering is not there any more.')
+  const offering: OwnerOffering = { ...prior, visibility, updated_at: new Date().toISOString() }
+  if (prior.visibility !== visibility) {
+    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
+      offerings: (blob.offerings || []).map((o) => (o.id === id ? offering : o)),
+    })
+  }
+  return { offering, before: prior.visibility, url: offeringShareUrl(ctx.doctor.id, id) }
 }
 
 /** Removes an offering with its sections, sessions and plan links. The plans themselves stay. */
