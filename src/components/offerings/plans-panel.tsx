@@ -3,7 +3,7 @@ import { PlanFields } from '~/components/offerings/create-panel'
 import { formatPlanPrice } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
 import type { OwnerOffering, OwnerOfferingPlanLink, OwnerPlan } from '~/lib/types'
-import { deletePlan, linkPlanToOffering, unlinkPlanFromOffering, upsertPlan } from '~/server/catalog'
+import { linkPlanToOffering, unlinkPlanFromOffering, upsertPlan } from '~/server/catalog'
 
 export function PlansPanel(props: {
   plans: OwnerPlan[]
@@ -11,6 +11,9 @@ export function PlansPanel(props: {
   offerings: OwnerOffering[]
   onChanged: () => Promise<void>
   onMessage: (msg: string) => void
+  /** A plan came off an offering, so the page can offer Undo. */
+  onDetached: (said: string, link: { offeringId: string; planId: string }) => void
+  onDelete: (planId: string) => Promise<void>
 }) {
   const [editId, setEditId] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -105,18 +108,12 @@ export function PlansPanel(props: {
                     className="nx-off-link nx-plan-remove"
                     disabled={busy}
                     onClick={() => {
-                      const note = attached.length
-                        ? ` It will be detached from ${attached.length} offering(s); the offerings stay.`
-                        : ''
-                      if (!confirm(`Remove plan “${plan.name}”?${note}`)) return
-                      void run(async () => {
-                        const accessToken = (await getAccessToken()) || undefined
-                        await deletePlan({ data: { accessToken, id: plan.id } })
-                        if (editId === plan.id) reset()
-                      }, 'Could not remove the plan')
+                      if (editId === plan.id) reset()
+                      setBusy(true)
+                      void props.onDelete(plan.id).finally(() => setBusy(false))
                     }}
                   >
-                    Remove
+                    Delete
                   </button>
                 </div>
                 <div className="nx-plan-on">
@@ -134,9 +131,9 @@ export function PlansPanel(props: {
                         onClick={() =>
                           void run(async () => {
                             const accessToken = (await getAccessToken()) || undefined
-                            await unlinkPlanFromOffering({
-                              data: { accessToken, offeringId: o.id, planId: plan.id },
-                            })
+                            const link = { offeringId: o.id, planId: plan.id }
+                            await unlinkPlanFromOffering({ data: { accessToken, ...link } })
+                            props.onDetached(`“${plan.name}” is off “${o.title}”.`, link)
                           }, 'Could not detach the plan')
                         }
                       >

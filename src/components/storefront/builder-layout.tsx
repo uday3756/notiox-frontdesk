@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useBin } from '~/components/BinProvider'
 import { Inspector } from '~/components/storefront/inspector'
 import { LayerTree, type Selection } from '~/components/storefront/layer-tree'
 import { SiteSettings, type SettingsTab } from '~/components/storefront/site-settings'
@@ -8,7 +9,6 @@ import {
   moveItem,
   newId,
   reindexPages,
-  SECTION_LABELS,
   sortedPages,
   uniquePageSlug,
   type Page,
@@ -17,6 +17,7 @@ import {
   type SiteConfig,
   type ThemeSummary,
 } from '~/lib/site-config'
+import { binTitle, putPartBack, type SitePart } from '~/lib/bin'
 import { uploadMedia } from '~/lib/media-upload'
 import type { StorefrontDomains } from '~/lib/types'
 
@@ -135,6 +136,25 @@ export function StorefrontBuilder(props: BuilderProps) {
     [ordered, patchPages],
   )
 
+  /* ---------------- delete and undo ---------------- */
+
+  const bin = useBin()
+  const takeDownUndo = useRef<(() => void) | null>(null)
+  // Leaving drops the unsaved draft, delete included, so there is nothing left to undo.
+  useEffect(() => () => takeDownUndo.current?.(), [])
+
+  function offerPartUndo(part: SitePart, also = '') {
+    const title = binTitle(part)
+    takeDownUndo.current = bin.offerUndo([`“${title}” is deleted from your draft.`, also].filter(Boolean).join(' '), () => {
+      setSite((current) => putPartBack(current, part, true)?.site ?? current)
+      const pageSlug = part.kind === 'site-page' ? part.page.slug : part.pageSlug
+      setActivePageSlug(pageSlug)
+      setSettingsOpen(false)
+      setSelection(part.kind === 'site-page' ? { kind: 'page', pageSlug } : { kind: 'section', pageSlug, sectionId: part.section.id })
+      return `“${title}” is back.`
+    })
+  }
+
   /* ---------------- pages ---------------- */
 
   function addPage() {
@@ -188,19 +208,16 @@ export function StorefrontBuilder(props: BuilderProps) {
     if (ordered.length <= 1) return
     const page = ordered.find((p) => p.slug === slug)
     if (!page) return
-    if (!window.confirm(`Delete “${page.title}” and its ${page.sections.length} sections?`)) return
     const remaining = ordered.filter((p) => p.slug !== slug)
     patchPages(page.isHome ? reindexPages(remaining, remaining[0]!.slug) : remaining)
     if (activePageSlug === slug) {
       setActivePageSlug(remaining[0]!.slug)
       setSelection({ kind: 'page', pageSlug: remaining[0]!.slug })
     }
-    props.setMsg({
-      kind: 'ok',
-      text: page.isHome
-        ? `Deleted “${page.title}”. “${remaining[0]!.title}” is now the home page.`
-        : `Deleted “${page.title}”.`,
-    })
+    offerPartUndo(
+      { kind: 'site-page', page, index: ordered.indexOf(page) },
+      page.isHome ? `“${remaining[0]!.title}” is the home page now.` : '',
+    )
   }
 
   function movePage(slug: string, direction: -1 | 1) {
@@ -248,12 +265,18 @@ export function StorefrontBuilder(props: BuilderProps) {
   function removeSection(id: string) {
     const section = activePage.sections.find((s) => s.id === id)
     if (!section) return
-    if (!window.confirm(`Delete the “${SECTION_LABELS[section.type]}” section from “${activePage.title}”?`)) return
     patchSections(
       activePage.slug,
       activePage.sections.filter((s) => s.id !== id),
     )
     setSelection({ kind: 'page', pageSlug: activePage.slug })
+    offerPartUndo({
+      kind: 'site-section',
+      section,
+      pageSlug: activePage.slug,
+      pageTitle: activePage.title,
+      index: activePage.sections.indexOf(section),
+    })
   }
 
   function duplicateSection(id: string) {
@@ -304,6 +327,9 @@ export function StorefrontBuilder(props: BuilderProps) {
             onClick={() => setSettingsOpen(true)}
           >
             Site settings
+          </button>
+          <button type="button" className="nx-builder-btn" aria-expanded={bin.open} onClick={() => bin.setOpen(!bin.open)}>
+            Bin
           </button>
           <span className="nx-builder-divider" />
           <span className="nx-builder-meta">

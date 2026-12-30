@@ -1,3 +1,4 @@
+import type { BinView } from '~/lib/bin'
 import { audienceLabels } from '~/lib/audience'
 import { buildCalendarEvents, categoryFor, CATEGORY_META } from '~/lib/calendar-events'
 import { formatPlanPrice } from '~/lib/offering-format'
@@ -30,6 +31,8 @@ export type PracticeData = {
   plans: OwnerPlan[]
   planLinks: OwnerOfferingPlanLink[]
   premiumPurchases: number
+  /** Deleted things that can still be brought back. */
+  binned?: Pick<BinView, 'title' | 'detail'>[]
 }
 
 // Groq's free tier caps a request at roughly 6–8k tokens, prompt included.
@@ -180,6 +183,10 @@ export function practiceDataset(
       .filter(Boolean)
       .join('\n'),
   )
+
+  if (data.binned?.length) {
+    sections.push(['BIN (deleted, can still be brought back)', ...data.binned.slice(0, 30).map((b) => `${b.title} | ${b.detail}`)].join('\n'))
+  }
 
   sections.push(
     [

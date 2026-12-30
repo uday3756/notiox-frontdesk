@@ -2,12 +2,15 @@ import { Link, useRouterState } from '@tanstack/react-router'
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { AssistantPanel } from '~/components/AssistantPanel'
 import { useAssistantSession } from '~/components/AssistantSession'
+import { BinDrawer } from '~/components/BinDrawer'
+import { useBin } from '~/components/BinProvider'
 import { CreateMenu } from '~/components/CreateMenu'
 import { useDesk } from '~/components/DeskProvider'
 import { DolphinMark } from '~/components/DolphinMark'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import { LookPicker, LookToggle } from '~/components/LookPicker'
 import {
+  IconBin,
   IconBook,
   IconCal,
   IconGear,
@@ -50,6 +53,7 @@ export function AppShell({
   const features = useFrontdeskFeatures()
   const desk = useDesk()
   const assistant = useAssistantSession()
+  const bin = useBin()
   const [moreOpen, setMoreOpen] = useState(false)
   const phoneRef = useRef<HTMLDivElement>(null)
   const closeMore = useCallback(() => setMoreOpen(false), [])
@@ -109,6 +113,22 @@ export function AppShell({
     </button>
   )
 
+  const hasBin = !desk.isDesk && (features.isEnabled('offerings') || features.isEnabled('storefront'))
+  const binButton = hasBin ? (
+    <button
+      type="button"
+      className="nx-side-item"
+      aria-expanded={bin.open}
+      onClick={() => {
+        closeMore()
+        bin.setOpen(!bin.open)
+      }}
+    >
+      <IconBin active={bin.open} />
+      <span>Bin</span>
+    </button>
+  ) : null
+
   const modeSwitch =
     desk.role === 'owner' ? (
       <div className="nx-ins-range nx-mode-switch" role="group" aria-label="Mode">
@@ -166,6 +186,7 @@ export function AppShell({
             {nav.map((item) => entry(item, 'nx-side-item'))}
           </nav>
           <div className="nx-side-foot">
+            {binButton}
             <LookToggle className="nx-side-item nx-look-toggle" />
             <button type="button" className="nx-side-item" onClick={() => void desk.leave()}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -213,11 +234,14 @@ export function AppShell({
         />
       ) : null}
 
+      {bin.open && hasBin ? <BinDrawer /> : null}
+
       <div ref={phoneRef}>
         <div className="nx-more-sheet" id="nx-more" hidden={!moreOpen}>
           {inMore.length ? (
             <nav aria-label="More screens">{inMore.map((item) => entry(item, 'nx-side-item'))}</nav>
           ) : null}
+          {binButton}
           {desk.isDesk && canAsk ? ask('nx-side-item') : null}
           {modeSwitch}
           <LookPicker />

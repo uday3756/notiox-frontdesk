@@ -104,6 +104,7 @@ function Details({ card }: { card: ActionCard }) {
       </>
     )
   }
+  if (action.kind === 'bring-back') return <p className="nx-ai-card-small">{action.detail}</p>
   if (action.kind === 'edit-site') {
     return (
       <>
@@ -142,7 +143,8 @@ function Details({ card }: { card: ActionCard }) {
 const YES = {
   'create-offering': 'Create draft',
   'share-offering': 'Change it',
-  'remove-offering': 'Remove',
+  'remove-offering': 'Move to Bin',
+  'bring-back': 'Bring it back',
   'edit-site': 'Put it in my draft',
   'place-media': 'Put it there',
   'draft-email': 'Open in Email',
@@ -151,7 +153,8 @@ const YES = {
 const BUSY = {
   'create-offering': 'Creating…',
   'share-offering': 'Changing it…',
-  'remove-offering': 'Removing…',
+  'remove-offering': 'Moving it…',
+  'bring-back': 'Bringing it back…',
   'edit-site': 'Changing your draft…',
   'place-media': 'Putting it there…',
   'draft-email': 'Opening…',
@@ -175,7 +178,7 @@ export function AssistantCard({ card, onOpen }: { card: ActionCard; onOpen: () =
       {open ? <Details card={card} /> : null}
       {card.note ? (
         <p className="nx-ai-card-note" role="status">
-          {status === 'done' ? <img src="/dolphin/head-happy.webp" alt="" width={40} height={40} /> : null}
+          {status === 'done' || status === 'undone' ? <img src="/dolphin/head-happy.webp" alt="" width={40} height={40} /> : null}
           <span>{card.note}</span>
         </p>
       ) : null}
@@ -218,8 +221,13 @@ export function AssistantCard({ card, onOpen }: { card: ActionCard; onOpen: () =
             {card.placed ? 'Leave it there' : asking ? 'Skip' : 'Not now'}
           </button>
         </div>
-      ) : card.link || (status === 'done' && card.placed) ? (
+      ) : card.link || card.binned?.length || (status === 'done' && card.placed) ? (
         <div className="nx-ai-card-row">
+          {card.binned?.length ? (
+            <button type="button" className="nx-btn nx-btn-ghost" disabled={card.undoing} onClick={() => session.undo(card)}>
+              {card.undoing ? 'Bringing it back…' : action.kind === 'edit-site' ? 'Undo the delete' : 'Undo'}
+            </button>
+          ) : null}
           {card.url ? <CopyLink url={card.url} /> : null}
           {card.link ? <AssistantLinkButton link={card.link} onOpen={onOpen} /> : null}
           {status === 'done' && card.placed ? (

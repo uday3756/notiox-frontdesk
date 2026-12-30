@@ -1449,7 +1449,12 @@ export type FrontdeskOfferingSource = OwnerOffering & {
 export interface FrontdeskPlanCatalog {
   plans?: Array<{ id: string; name: string; price?: { amount?: number; currency?: string } }>
   offeringPlanLinks?: Array<{ offering_id: string; plan_id: string }>
+  /** Offerings that left the website, as they were on it. */
+  aside?: SetAsideOffering[]
 }
+
+/** An offering that is off the website for now, with the hand-picked sections it was in. */
+export type SetAsideOffering = { item: SiteOffering; sections: string[] }
 
 function plansFor(offeringId: string, catalog: FrontdeskPlanCatalog): SiteOfferingPlan[] {
   const byId = new Map((catalog.plans || []).map((plan) => [plan.id, plan]))
@@ -1514,7 +1519,10 @@ export function mergeFrontdeskOfferings(
   businessName: string,
   catalog: FrontdeskPlanCatalog = {},
 ): SiteConfig {
-  const existing = new Map(site.offerings.map((item) => [item.id, item]))
+  const onSite = new Set(site.offerings.map((item) => item.id))
+  // One that comes back gets its price, badge and place again.
+  const returning = (catalog.aside || []).filter((s) => !onSite.has(s.item.id))
+  const existing = new Map([...returning.map((s) => s.item), ...site.offerings].map((item) => [item.id, item]))
   // Drafts and private offerings never reach the website, not even its draft.
   const merged: SiteOffering[] = offerings.filter(isPublic).map((offering) => {
     const derived = offering.is_one_to_one ? '1v1' : siteKindForOffering(offering.kind)
@@ -1549,13 +1557,12 @@ export function mergeFrontdeskOfferings(
     sections: page.sections.map((section) => {
       if (section.type !== 'offerings') return section
       if (section.selection.mode === 'all') return section
+      const { ids } = section.selection
+      const back = returning.filter((s) => s.sections.includes(section.id) && !ids.includes(s.item.id)).map((s) => s.item.id)
       // Deleted offerings are dropped from the picker, not treated as an error.
       return {
         ...section,
-        selection: {
-          mode: 'selected' as const,
-          ids: section.selection.ids.filter((id) => keptIds.has(id)),
-        },
+        selection: { mode: 'selected' as const, ids: [...ids, ...back].filter((id) => keptIds.has(id)) },
       }
     }),
   }))

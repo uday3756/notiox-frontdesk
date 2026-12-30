@@ -14,12 +14,15 @@ import { audienceLabels, normalizeAudience } from '~/lib/audience'
 import { hasSupabase } from '~/lib/env'
 import {
   asksForColours,
+  asksToBringBack,
   asksToRemoveOffering,
+  asksWhatToBringBack,
   offeringsNamedIn,
   replyForActions,
   type AssistantEvent,
   type AssistantLink,
 } from '~/lib/assistant-actions'
+import { binView } from '~/lib/bin'
 import {
   completeSiteEdits,
   isMachinePayload,
@@ -35,6 +38,7 @@ import { SITE_PALETTES, type SiteConfig } from '~/lib/site-config'
 import { aiConfigured, chatComplete } from '~/server/ai'
 import { needsThinking } from '~/server/ai-settings'
 import { proposeActions, siteOptions, uploadedMedia } from '~/server/assistant-actions'
+import { binnedFor } from '~/server/bin-restore'
 import { loadAssistantSite } from '~/server/assistant-site'
 import { resolveDeskFromToken, type DeskContext } from '~/server/desk-scope'
 import { loadWorkspace } from '~/server/fd-store'
@@ -114,12 +118,13 @@ Write for a busy person. Keep it short and easy to scan: short paragraphs, or li
 
 const ACTION_PROMPT = `You never change or send anything yourself. You propose, the owner sees a card with a button, and it only happens when they press it. So write "I can" or "Here is", never "I created", "I removed" or "I sent".
 Reply with one compact JSON object only, no markdown:
-{"reply":"plain text for the owner","edits":null,"createOffering":null,"shareOffering":null,"removeOfferings":null,"email":null,"choices":null,"places":null}
+{"reply":"plain text for the owner","edits":null,"createOffering":null,"shareOffering":null,"removeOfferings":null,"bringBack":null,"email":null,"choices":null,"places":null}
 reply: for a question, the full answer. With a proposal, one short sentence. Never put the website draft, empty arrays or this schema in reply.
 choices: up to 4 short answers the owner can tap, written as the owner would say them. Use them when you need a decision, instead of asking an open question. Otherwise null.
 createOffering: {title, description, kind (class, session, meeting, program, other), isOneToOne, mode (onsite or online), place, onlineUrl}. Use this business's existing offerings as the guide for kind, place and wording. If they do not say what it should be, choose one that fits this business and is not there yet, and fill in every field yourself. Do not ask: they see it and can change it before it is saved. Prices are added later as plans, so do not promise one. mode is onsite unless they asked for online. Do not invent an online URL. If mode is online and no URL was given, leave createOffering null and ask for the URL.
 shareOffering: [{title, to}] when they ask to show, hide, publish or unpublish an offering. to is public (anyone, and on the website), private (only people with the link) or draft (only the owner). "Hide it", "unpublish it" and "nobody should see it" mean draft. A new offering is saved as a draft and the owner is asked about this afterwards, so never set it together with createOffering.
-removeOfferings: exact titles, only when the owner asks to remove offerings. Never guess which one: ask with choices.
+removeOfferings: exact titles, only when the owner asks to remove offerings. Never guess which one: ask with choices. What is removed waits in the Bin for 30 days.
+bringBack: exact names from the BIN list, only when the owner asks to undo a delete or bring something back. If it is not in the BIN list, say so.
 email: {subject, body, to} when they ask for an email or reminder to people. body is plain text that starts with "Hi {{name}}," and uses {{name}} for the person. to is a list of full names from the data, or ["everyone"], or [] if they did not say who.
 places: only when the owner attached files. A place id from the list for each file, in order.
 Things you cannot propose: payments and refunds, private notes, removing a person, staff logins, prices, sessions and bookings. Say where in Front Desk they can do it.
@@ -200,6 +205,7 @@ async function* answerOwner(
   ])
   const premium = await loadOwnerPremiumPurchases(desk.doctor.id, accessToken, ownerClients)
   const offerings = blob.offerings || []
+  const binned = binnedFor(desk.doctor, blob)
   const practiceData = {
     practice: desk.owner.brand_name,
     ownerName: desk.owner.full_name,
@@ -215,6 +221,7 @@ async function* answerOwner(
     plans: blob.plans || [],
     planLinks: blob.offeringPlanLinks || [],
     premiumPurchases: premium.count,
+    binned: binned.map((b) => binView(b.entry)),
   }
 
   const people = audienceLabels(blob.audience)
@@ -326,13 +333,14 @@ async function* answerOwner(
       completionOpts,
     )
     const next = parseAssistantPayload(repaired.content)
-    if (next.ok && (next.reply || next.edits || next.createOffering || next.shareOffering || next.removeOfferings || next.email)) {
+    if (next.ok && (next.reply || next.edits || next.createOffering || next.shareOffering || next.removeOfferings || next.bringBack || next.email)) {
       parsed = next
     }
   }
 
   yield { step: 'checking' }
-  const removing = asksToRemoveOffering(lastAsk)
+  const bringing = asksToBringBack(lastAsk)
+  const removing = !bringing && asksToRemoveOffering(lastAsk)
   const { actions, problems } = proposeActions({
     desk,
     blob,
@@ -341,6 +349,9 @@ async function* answerOwner(
     shareOffering: parsed.shareOffering,
     namedForRemoval: removing ? offeringsNamedIn(lastAsk, offerings) : [],
     removeOfferings: parsed.removeOfferings,
+    binned,
+    namedToBringBack: bringing ? offeringsNamedIn(lastAsk, binned) : [],
+    bringBack: bringing ? parsed.bringBack : null,
     email: parsed.email,
     edits: site ? completeSiteEdits(parsed.edits, lastAsk, site.pages) : (parsed.edits as Record<string, unknown> | null),
     site,
@@ -351,14 +362,17 @@ async function* answerOwner(
   let reply = parsed.reply && !isMachinePayload(parsed.reply) ? parsed.reply : ''
   let choices = parsed.choices
   let link: AssistantLink | undefined
-  if (removing && !actions.length && !problems.length && /\bofferings?\b/i.test(lastAsk) && offerings.length) {
+  if (!actions.length && !problems.length && binned.length && asksWhatToBringBack(lastAsk)) {
+    reply = 'Which one should I bring back?'
+    choices = [...new Set(binned.map((b) => b.title))].slice(0, 6).map((title) => `Bring back ${title}`)
+  } else if (removing && !actions.length && !problems.length && /\bofferings?\b/i.test(lastAsk) && offerings.length) {
     reply = 'Which one should I remove?'
     choices = offerings.slice(0, 6).map((o) => `Remove ${o.title}`)
   } else if (site && !actions.length && !choices.length && asksForColours(lastAsk)) {
     reply = 'Which colours would you like? You see them before anything changes.'
     choices = SITE_PALETTES.map((p) => `Use the ${p.name} colours`)
   }
-  reply = replyForActions(reply || (actions.length || problems.length ? '' : ownerFacingReply('')), actions)
+  reply = replyForActions(reply || (actions.length || problems.length ? '' : ownerFacingReply('')), actions, binned.length > 0)
   if (/\bpublish\b/i.test(lastAsk) && canEditSite && !actions.some((a) => a.kind === 'share-offering')) {
     problems.push('I did not publish. Your live site stays as it is until you publish from Website.')
     link = { to: '/storefront', label: 'Open Website' }

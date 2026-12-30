@@ -84,9 +84,12 @@ function StorefrontRoute() {
 
   const draftRef = useRef(draft)
   draftRef.current = draft
+  const savedRef = useRef(saved)
+  savedRef.current = saved
   useEffect(() => {
     registerSiteDraftBridge({
       getSite: () => draftRef.current,
+      getSaved: () => savedRef.current,
       applySite: (site) => setDraft(site),
     })
     return () => registerSiteDraftBridge(null)
@@ -100,7 +103,7 @@ function StorefrontRoute() {
     setMsg(null)
     try {
       const accessToken = (await getAccessToken()) || undefined
-      const result = await saveStorefrontDraft({ data: { accessToken, site: draft } })
+      const result = await saveStorefrontDraft({ data: { accessToken, site: draft, was: saved ?? undefined } })
       setDraft(result.site)
       setSaved(result.site)
       setMsg({ kind: 'ok', text: 'Draft saved. Refresh the preview to see it in the sandbox.' })
@@ -110,7 +113,7 @@ function StorefrontRoute() {
     } finally {
       setBusy(null)
     }
-  }, [draft, reloadPreview])
+  }, [draft, saved, reloadPreview])
 
   const onPublish = useCallback(async () => {
     if (!draft) return
@@ -119,7 +122,7 @@ function StorefrontRoute() {
     setMsg(null)
     try {
       const accessToken = (await getAccessToken()) || undefined
-      const result = await publishStorefront({ data: { accessToken, site: draft } })
+      const result = await publishStorefront({ data: { accessToken, site: draft, was: saved ?? undefined } })
       setDraft(result.site)
       setSaved(result.site)
       setPublishedAt(result.publishedAt)
@@ -133,7 +136,7 @@ function StorefrontRoute() {
     } finally {
       setBusy(null)
     }
-  }, [draft, reloadPreview])
+  }, [draft, saved, reloadPreview])
 
   const onSync = useCallback(async () => {
     if (dirtyRef.current) {
