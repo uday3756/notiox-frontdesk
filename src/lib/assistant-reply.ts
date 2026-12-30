@@ -43,6 +43,7 @@ export type AssistantPayload = {
   /** Who should see an offering: { title, to } or a list of them. */
   shareOffering: unknown
   removeOfferings: unknown
+  bringBack: unknown
   email: unknown
   choices: string[]
   /** Place ids for attached files, in order. */
@@ -76,7 +77,7 @@ export function isMachinePayload(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return false
   if (trimmed.startsWith('{') || trimmed.startsWith('[') || /^```(?:json)?/i.test(trimmed)) return true
-  return /"(?:addSections|addPages|removeSections|removePages|updatePages|createOffering|shareOffering|removeOfferings|edits|djAssistPages)"\s*:/.test(
+  return /"(?:addSections|addPages|removeSections|removePages|updatePages|createOffering|shareOffering|removeOfferings|bringBack|edits|djAssistPages)"\s*:/.test(
     trimmed,
   )
 }
@@ -125,7 +126,7 @@ function scorePayload(value: unknown): number {
   let score = 1
   if (typeof record.reply === 'string') score += 4
   if ('edits' in record) score += 3
-  for (const key of ['createOffering', 'shareOffering', 'removeOfferings', 'email', 'choices']) if (key in record) score += 2
+  for (const key of ['createOffering', 'shareOffering', 'removeOfferings', 'bringBack', 'email', 'choices']) if (key in record) score += 2
   if (EDIT_KEYS.some((key) => key in record)) score += 3
   return score
 }
@@ -177,6 +178,7 @@ export function parseAssistantPayload(content: string): AssistantPayload {
       createOffering: null,
       shareOffering: null,
       removeOfferings: null,
+      bringBack: null,
       email: null,
       choices: [],
       places: [],
@@ -190,6 +192,7 @@ export function parseAssistantPayload(content: string): AssistantPayload {
     createOffering: record.createOffering ?? null,
     shareOffering: record.shareOffering ?? null,
     removeOfferings: record.removeOfferings ?? null,
+    bringBack: record.bringBack ?? null,
     email: record.email ?? null,
     choices: choiceList(record.choices),
     places: (Array.isArray(record.places) ? record.places : [record.places]).map((p) => (typeof p === 'string' ? p : '')),

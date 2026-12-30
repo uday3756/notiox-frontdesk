@@ -1,3 +1,4 @@
+import { BIN_DAYS, type BinItem } from '~/lib/bin'
 import { bookingStatus, type Booking } from '~/lib/desk'
 import type { MediaPlace, Placed } from '~/lib/media-places'
 import type { UploadedMedia } from '~/lib/media-files'
@@ -45,6 +46,7 @@ export type AssistantAction =
       to?: OfferingVisibility
     }
   | { kind: 'remove-offering'; offeringId: string; title: string; detail: string; impact: RemovalImpact }
+  | { kind: 'bring-back'; binId: string; what: BinItem['kind']; title: string; detail: string }
   | { kind: 'edit-site'; edits: SiteEdits; changes: string[]; words: string[]; colors: string[] }
   | {
       kind: 'place-media'
@@ -58,7 +60,7 @@ export type AssistantAction =
   | { kind: 'draft-email'; subject: string; body: string; everyone: boolean; clientIds: string[]; names: string[] }
 
 /** `failed` keeps its button, so the owner can try again. */
-export type CardStatus = 'waiting' | 'running' | 'done' | 'opened' | 'declined' | 'failed'
+export type CardStatus = 'waiting' | 'running' | 'done' | 'undone' | 'opened' | 'declined' | 'failed'
 
 export type AssistantLink = { to: '/offerings' | '/storefront' | '/email'; label: string; focus?: string }
 
@@ -72,6 +74,9 @@ export type ActionCard = {
   url?: string
   /** Where a photo or video went, so it can be moved and what was there put back. */
   placed?: Placed
+  /** What it put in the Bin, for Undo. */
+  binned?: string[]
+  undoing?: boolean
 }
 
 export type AssistantReply = {
@@ -104,6 +109,24 @@ const SITE_WORDS = /\b(pages?|sections?|website|site|storefront|menu|banner|hero
 /** Is this the owner asking to remove something from their offerings, rather than from the website? */
 export function asksToRemoveOffering(text: string) {
   return REMOVE.test(text) && !NOT_REMOVE.test(text) && !SITE_WORDS.test(text)
+}
+
+const BRING_BACK = /\b(undo|un-?delete|restore|recover|(?:bring|put)\b.{0,60}\bback|(?:out of|from) the bin)\b/i
+
+/** Is this the owner asking for something they deleted? */
+export function asksToBringBack(text: string) {
+  return BRING_BACK.test(text) && !/\b(don['’]?t|do not|never)\b/i.test(text)
+}
+
+/** Asked for it back without saying what, so a list to tap is the quickest answer. */
+export function asksWhatToBringBack(text: string) {
+  return asksToBringBack(text) && (/\b(delet\w*|remov\w*|bin)\b/i.test(text) || text.trim().split(/\s+/).length <= 4)
+}
+
+/** “Undo” and nothing else: it means the last thing that was deleted here. */
+export function saysUndo(text: string) {
+  const said = text.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()
+  return /^(?:(?:no|oops|please|wait) )*(?:undo|(?:bring|put) (?:it|that|them) back|restore (?:it|that|them))(?: (?:it|that|please|this))*$/.test(said)
 }
 
 /** Asks for new colours without saying which, so palettes to tap are the quickest answer. */
@@ -169,7 +192,7 @@ export function removalLines(impact: RemovalImpact): string[] {
       : '',
     impact.inGoogle ? 'Events already in Google Calendar stay there.' : '',
     'Its plans stay in your Plans list.',
-    'This cannot be undone.',
+    `It goes to the Bin. You can bring it back for ${BIN_DAYS} days.`,
   ].filter(Boolean)
 }
 
@@ -262,14 +285,19 @@ const LEAD: Record<AssistantAction['kind'], string> = {
   'create-offering': 'Here is the offering. Check it, then press Create draft.',
   'share-offering': 'Who should see it?',
   'remove-offering': 'Is this the one to remove?',
+  'bring-back': 'Is this the one to bring back?',
   'edit-site': 'Here is what I would change on your website.',
   'place-media': 'Here is where I would put it.',
   'draft-email': 'Here is a draft. Nothing is sent until you send it from Email.',
 }
 
 /** Words above the cards: the model's own, unless they claim the job is already done. */
-export function replyForActions(reply: string, actions: AssistantAction[]) {
-  if (!actions.length) return claimsItIsDone(reply) ? `${reply}\n\n${NOTHING_CHANGED}` : reply
+export function replyForActions(reply: string, actions: AssistantAction[], somethingInBin = false) {
+  if (!actions.length) {
+    // “It was deleted” is simply true of what is in the Bin.
+    const said = somethingInBin && /\bbin\b/i.test(reply) ? reply.replace(/\b(?:was|were) (?:removed|deleted)\b/gi, '') : reply
+    return claimsItIsDone(said) ? `${reply}\n\n${NOTHING_CHANGED}` : reply
+  }
   if (reply && !claimsItIsDone(reply)) return reply
   return actions.length === 1 ? LEAD[actions[0]!.kind] : 'Here is what I would do. Each one waits for your yes.'
 }
@@ -281,6 +309,7 @@ export function actionTitle(action: AssistantAction) {
     return action.to === 'draft' ? `Turn “${action.title}” back into a draft` : `Make “${action.title}” ${action.to}`
   }
   if (action.kind === 'remove-offering') return `Remove “${action.title}”`
+  if (action.kind === 'bring-back') return `Bring back “${action.title}”`
   if (action.kind === 'edit-site') return 'Change the website draft'
   if (action.kind === 'place-media') return `Place your ${action.media.type === 'video' ? 'video' : 'photo'}`
   return `Email draft: ${action.subject}`
@@ -290,6 +319,7 @@ const STATUS_WORDS: Record<CardStatus, string> = {
   waiting: 'waiting for the owner, not done',
   running: 'not finished',
   done: 'the owner said yes and it is done',
+  undone: 'the owner said yes, then undid it',
   opened: 'the owner opened it to finish it by hand',
   declined: 'the owner said no, not done',
   failed: 'it did not work',
@@ -303,6 +333,45 @@ export function turnForModel(turn: { content: string; cards?: ActionCard[]; file
   if (!turn.cards?.length) return turn.content
   const cards = turn.cards.map((c) => `[Card: ${actionTitle(c.action)}. Status: ${STATUS_WORDS[c.status]}.]`)
   return `${turn.content.slice(0, 3000)}\n${cards.join('\n')}`
+}
+
+const FILL_THE_CARD =
+  'Reply with the whole JSON object again. A card only appears when you fill createOffering, shareOffering, removeOfferings, bringBack, email or edits, so fill the right one whenever you offer to do something.'
+
+/** What the model had filled in to get a card with this note. */
+function filledFor(note: string): Record<string, unknown> {
+  const title = note.match(/“(.+)”/)?.[1]
+  if (/^\[Card: Email draft: /.test(note)) return { email: { subject: note.match(/^\[Card: Email draft: (.*)\. Status: /)?.[1] ?? '' } }
+  if (!title) return {}
+  if (/^\[Card: Create /.test(note)) return { createOffering: { title } }
+  if (/^\[Card: Remove /.test(note)) return { removeOfferings: [title] }
+  if (/^\[Card: Bring back /.test(note)) return { bringBack: [title] }
+  const to = note.match(/^\[Card: (?:Turn|Make) .*” (?:back into a )?(draft|private|public)\. /)?.[1]
+  return to ? { shareOffering: [{ title, to }] } : {}
+}
+
+/**
+ * Earlier replies, written the way the model has to answer now. It copies them: shown plain text with
+ * card notes, a model held to JSON can only answer with blanks, and shown the words alone it leaves
+ * the action out and no card appears.
+ */
+export function inReplyFormat<T extends { role: string; content: string }>(turns: T[]) {
+  const remind = turns.some((turn) => turn.role === 'assistant')
+  return turns.flatMap((turn, i): { role: 'system' | 'user' | 'assistant'; content: string }[] => {
+    if (turn.role !== 'assistant') {
+      const newest = remind && i === turns.length - 1
+      return [...(newest ? [{ role: 'system' as const, content: FILL_THE_CARD }] : []), { role: 'user', content: turn.content }]
+    }
+    const [reply = '', ...cards] = turn.content.split(/\n(?=\[Card: )/)
+    const nothing = { edits: null, createOffering: null, shareOffering: null, removeOfferings: null, bringBack: null, email: null }
+    const filled = cards.map(filledFor)
+    const removed = filled.flatMap((f) => (f.removeOfferings as string[]) ?? [])
+    const answer = { reply, ...nothing, ...Object.assign({}, ...filled), ...(removed.length ? { removeOfferings: removed } : {}) }
+    return [
+      ...(reply.trim() ? [{ role: 'assistant' as const, content: JSON.stringify(answer) }] : []),
+      ...(cards.length ? [{ role: 'system' as const, content: cards.join('\n') }] : []),
+    ]
+  })
 }
 
 const YES_WORDS = "(?:yes|yeah|yep|sure|ok|okay|please|do it|go ahead|yes please)"

@@ -6,7 +6,7 @@ import { startPretendServices } from './helpers/pretend-services'
 vi.mock('@tanstack/react-start', () => import('./helpers/server-functions'))
 const { askAssistant } = await import('~/server/insights')
 const { runAssistantAction } = await import('~/server/assistant-actions')
-const { claimsItIsDone, offeringsNamedIn, turnForModel } = await import('~/lib/assistant-actions')
+const { claimsItIsDone, inReplyFormat, offeringsNamedIn, replyForActions, turnForModel } = await import('~/lib/assistant-actions')
 
 let desk: Awaited<ReturnType<typeof startFrontDesk>>
 let services: Awaited<ReturnType<typeof startPretendServices>>
@@ -293,5 +293,41 @@ describe('reading words', () => {
   it('tells the AI what happened to earlier cards', () => {
     const action: AssistantAction = { kind: 'create-offering', id: 'x', offering: { title: 'Yoga' } }
     expect(turnForModel({ content: 'Here.', cards: [{ id: '1', action, status: 'declined' }] })).toContain('the owner said no')
+  })
+
+  it('shows earlier replies the way the AI has to answer, with what each one did', () => {
+    const nothing = { edits: null, createOffering: null, shareOffering: null, removeOfferings: null, bringBack: null, email: null }
+    const shown = (...actions: AssistantAction[]) => {
+      const said = turnForModel({ content: 'Here it is.\nSay “yes”.', cards: actions.map((action, i) => ({ id: `${i}`, action, status: 'done' as const })) })
+      const [reply, notes] = inReplyFormat([{ role: 'assistant', content: said }])
+      expect(notes).toEqual({ role: 'system', content: expect.stringMatching(/^\[Card: .*Status: the owner said yes/) })
+      const { reply: words, ...filled } = JSON.parse(reply!.content)
+      expect(words).toBe('Here it is.\nSay “yes”.')
+      return filled
+    }
+    const offering = { offeringId: 'o', title: 'Yoga “2.0”', detail: '' }
+    const impact = {} as any
+    expect(shown({ kind: 'create-offering', id: 'x', offering: { title: 'Yoga' } })).toEqual({ ...nothing, createOffering: { title: 'Yoga' } })
+    expect(shown({ kind: 'remove-offering', ...offering, impact }, { kind: 'remove-offering', ...offering, title: 'Pilates', impact })).toEqual({ ...nothing, removeOfferings: ['Yoga “2.0”', 'Pilates'] })
+    expect(shown({ kind: 'bring-back', binId: 'b', what: 'offering', title: 'Yoga', detail: '' })).toEqual({ ...nothing, bringBack: ['Yoga'] })
+    for (const to of ['draft', 'private', 'public'] as const) {
+      expect(shown({ kind: 'share-offering', offeringId: 'o', title: 'Yoga', now: 'draft', to })).toEqual({ ...nothing, shareOffering: [{ title: 'Yoga', to }] })
+    }
+    expect(shown({ kind: 'share-offering', offeringId: 'o', title: 'Yoga', now: 'draft' })).toEqual(nothing)
+    expect(shown({ kind: 'draft-email', subject: 'Hi. Status: new', body: '', everyone: true, clientIds: [], names: [] })).toEqual({ ...nothing, email: { subject: 'Hi. Status: new' } })
+  })
+
+  it('reminds the AI to fill in the card, once there is something to copy', () => {
+    expect(inReplyFormat([{ role: 'user', content: 'Hi' }])).toEqual([{ role: 'user', content: 'Hi' }])
+    const roles = inReplyFormat([{ role: 'user', content: 'Hi' }, { role: 'assistant', content: 'Hello.' }, { role: 'user', content: 'Another one' }])
+    expect(roles.map((m) => m.role)).toEqual(['user', 'assistant', 'system', 'user'])
+    expect(roles[2]!.content).toContain('fill the right one')
+  })
+
+  it('may say what is in the Bin was deleted, but not that it just did something', () => {
+    const inBin = 'Your Bin has one offering. It was deleted and can come back.'
+    expect(replyForActions(inBin, [], true)).toBe(inBin)
+    expect(replyForActions(inBin, [], false)).toContain('I have not changed')
+    expect(replyForActions('I have deleted it. It is in the Bin.', [], true)).toContain('I have not changed')
   })
 })

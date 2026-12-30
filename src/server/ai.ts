@@ -170,7 +170,12 @@ export async function chatComplete(
         )
         continue
       }
-      const content = extractAssistantText(await res.json(), Boolean(opts.jsonObject))
+      let content = extractAssistantText(await res.json(), Boolean(opts.jsonObject))
+      if (!content) {
+        // A blank reply is a matter of chance, so the same question is worth one more try.
+        res = await send(Boolean(opts.jsonObject))
+        if (res.ok) content = extractAssistantText(await res.json(), Boolean(opts.jsonObject))
+      }
       if (content) return { content, model }
       failed('empty reply')
     } catch (e) {

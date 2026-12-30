@@ -8,6 +8,7 @@ import {
 } from '~/lib/site-config'
 import type { FrontdeskPlanCatalog } from '~/lib/site-config'
 import type { OwnerOffering, OwnerStorefrontLink } from '~/lib/types'
+import { clearWhatIsOnSite, keepWhatLeavesSite } from '~/server/bin-store'
 import { mutateWorkspace } from '~/server/fd-store'
 import {
   describeFailure,
@@ -17,12 +18,13 @@ import {
 } from '~/server/notio-teams'
 
 export function planCatalog(blob: object): FrontdeskPlanCatalog {
-  const raw = blob as { plans?: unknown; offeringPlanLinks?: unknown }
+  const raw = blob as { plans?: unknown; offeringPlanLinks?: unknown; siteOfferings?: unknown }
   return {
     plans: Array.isArray(raw.plans) ? (raw.plans as FrontdeskPlanCatalog['plans']) : [],
     offeringPlanLinks: Array.isArray(raw.offeringPlanLinks)
       ? (raw.offeringPlanLinks as FrontdeskPlanCatalog['offeringPlanLinks'])
       : [],
+    aside: Array.isArray(raw.siteOfferings) ? (raw.siteOfferings as FrontdeskPlanCatalog['aside']) : [],
   }
 }
 
@@ -83,7 +85,7 @@ export async function persistSlug(doctorId: string, slug: string) {
  * common case; the second attempt is skipped if the remote already holds our
  * content.
  */
-export async function writeDraft(
+async function writeDraft(
   slug: string,
   site: SiteConfig,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -128,9 +130,10 @@ export async function loadAssistantSite(
     offerings?: OwnerOffering[]
     plans?: unknown
     offeringPlanLinks?: unknown
+    siteOfferings?: unknown
   },
   liveSite?: unknown,
-): Promise<{ slug: string; site: SiteConfig; hadDraft: boolean; businessName: string; email: string }> {
+): Promise<{ slug: string; site: SiteConfig; saved: SiteConfig; hadDraft: boolean; businessName: string; email: string }> {
   const businessName = businessNameFor(doctor)
   const email = doctor.email || ''
   const { slug } = await resolveOwnerSlug(doctor.id, businessName, email, blob.storefront?.ownerSlug)
@@ -141,15 +144,39 @@ export async function loadAssistantSite(
     timezone: doctor.timezone || undefined,
   }
   if (liveSite) {
-    return { slug, site: sanitizeSiteConfig(liveSite, siteOptions), hadDraft: true, businessName, email }
+    const site = sanitizeSiteConfig(liveSite, siteOptions)
+    return { slug, site, saved: site, hadDraft: true, businessName, email }
   }
   const remote = await getRemoteDraft(slug)
   const base = remote ? sanitizeSiteConfig(remote, siteOptions) : defaultSiteConfig(siteOptions)
   const site = mergeFrontdeskOfferings(base, blob.offerings || [], businessName, planCatalog(blob))
-  return { slug, site, hadDraft: Boolean(remote), businessName, email }
+  return { slug, site, saved: base, hadDraft: Boolean(remote), businessName, email }
 }
 
-export async function saveAssistantDraft(doctorId: string, slug: string, site: SiteConfig) {
+/**
+ * Writes the draft over `saved`. What it leaves out is kept first, so a page is never gone from the
+ * website before it is in the Bin. Returns the Bin entries it made.
+ */
+export async function saveDraft(
+  doctorId: string,
+  slug: string,
+  saved: SiteConfig,
+  site: SiteConfig,
+): Promise<{ ok: true; binned: string[] } | { ok: false; error: string }> {
+  let binned: string[]
+  try {
+    binned = await keepWhatLeavesSite(doctorId, saved, site)
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Could not keep the deleted parts.' }
+  }
+  const written = await writeDraft(slug, site)
+  if (!written.ok) return written
+  // A part that is on the website and still in the Bin does no harm: bringing it back says so.
+  await clearWhatIsOnSite(doctorId, site).catch(() => undefined)
+  return { ok: true, binned }
+}
+
+export async function saveAssistantDraft(doctorId: string, slug: string, saved: SiteConfig, site: SiteConfig) {
   await persistSlug(doctorId, slug)
-  return writeDraft(slug, site)
+  return saveDraft(doctorId, slug, saved, site)
 }

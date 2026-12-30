@@ -1,7 +1,12 @@
-import { isHttpUrl } from '~/lib/offering-format'
+import { removalImpact } from '~/lib/assistant-actions'
+import { binTitle } from '~/lib/bin'
+import type { DoctorRow } from '~/lib/doctor-owner'
+import { normalizeFrontdeskFeatures } from '~/lib/frontdesk-features'
+import { isHttpUrl, isPublic } from '~/lib/offering-format'
 import { offeringShareUrl } from '~/lib/offerings'
 import type { OfferingVisibility, OwnerOffering } from '~/lib/types'
-import { loadWorkspace, saveWorkspacePatch } from '~/server/fd-store'
+import { moveToBin } from '~/server/bin-store'
+import { loadWorkspace, mutateWorkspace, saveWorkspacePatch } from '~/server/fd-store'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 
 export type OfferingWrite = {
@@ -113,15 +118,33 @@ export async function setOwnerOfferingVisibility(accessToken: string, id: string
   return { offering, before: prior.visibility, url: offeringShareUrl(ctx.doctor.id, id) }
 }
 
-/** Removes an offering with its sections, sessions and plan links. The plans themselves stay. */
-export async function removeOwnerOffering(accessToken: string, id: string) {
-  const ctx = await resolveOwnerFromToken(accessToken)
-  const db = createOwnerSupabase(accessToken)
-  const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
-  await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
-    offerings: (blob.offerings || []).filter((o) => o.id !== id),
-    offeringSections: (blob.offeringSections || []).filter((s) => s.offering_id !== id),
-    offeringSessions: (blob.offeringSessions || []).filter((s) => s.offering_id !== id),
-    offeringPlanLinks: (blob.offeringPlanLinks || []).filter((l) => l.offering_id !== id),
+/** What a delete did, in words, and the Bin entry that undoes it. */
+export type Deleted = { binId: string | null; note: string }
+
+const ends = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+/**
+ * Moves an offering, plan, section or session to the Bin. An offering takes its sections, sessions
+ * and plan links along. The plans themselves stay.
+ */
+export async function deleteToBin(doctor: DoctorRow, kind: 'offering' | 'plan' | 'section' | 'session', id: string): Promise<Deleted> {
+  const newId = crypto.randomUUID()
+  return mutateWorkspace<Deleted>(doctor.id, (blob) => {
+    const bookings = kind === 'offering' ? removalImpact(id, blob).bookings : 0
+    const item = moveToBin(blob, kind, id, newId)
+    if (!item) return { result: { binId: null, note: 'That is already gone.' }, changed: false }
+    const live =
+      item.kind === 'offering' &&
+      isPublic(item.offering) &&
+      Boolean(blob.storefront?.lastPublishedAt) &&
+      normalizeFrontdeskFeatures(doctor.frontdesk_features).storefront
+    const note = [
+      `“${binTitle(item)}” is in the Bin.`,
+      bookings ? `${ends(bookings, 'booking')} for it ${bookings === 1 ? 'stays' : 'stay'} in Bookings.` : '',
+      live ? 'Publish from Website to take it off your live website too.' : '',
+      item.kind === 'section' && item.sessionIds.length ? `Its ${ends(item.sessionIds.length, 'session')} ${item.sessionIds.length === 1 ? 'stays' : 'stay'}.` : '',
+      item.kind === 'session' && item.session.google_event_id ? 'It stays in your Google Calendar until you delete it there.' : '',
+    ]
+    return { result: { binId: newId, note: note.filter(Boolean).join(' ') }, changed: true }
   })
 }

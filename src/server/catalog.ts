@@ -21,7 +21,7 @@ import {
   upsertGoogleEvent,
 } from '~/server/google-calendar'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
-import { removeOwnerOffering, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
+import { deleteToBin, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 import { sendMail } from '~/server/smtp'
 
@@ -125,8 +125,8 @@ export const deleteOffering = createServerFn({ method: 'POST' })
   .validator(tokenInput.extend({ id: z.string().min(1) }))
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
-    await removeOwnerOffering(data.accessToken, data.id)
-    return { ok: true as const }
+    const { doctor } = await resolveOwnerFromToken(data.accessToken)
+    return deleteToBin(doctor, 'offering', data.id)
   })
 
 export const listPlans = createServerFn({ method: 'POST' })
@@ -179,14 +179,8 @@ export const deletePlan = createServerFn({ method: 'POST' })
   .validator(tokenInput.extend({ id: z.string().min(1) }))
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
-    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
-      plans: (blob.plans || []).filter((p) => p.id !== data.id),
-      offeringPlanLinks: (blob.offeringPlanLinks || []).filter((l) => l.plan_id !== data.id),
-    })
-    return { ok: true as const }
+    const { doctor } = await resolveOwnerFromToken(data.accessToken)
+    return deleteToBin(doctor, 'plan', data.id)
   })
 
 const planLinkInput = tokenInput.extend({
@@ -276,16 +270,8 @@ export const deleteSection = createServerFn({ method: 'POST' })
   .validator(tokenInput.extend({ id: z.string().min(1) }))
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
-    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
-      offeringSections: (blob.offeringSections || []).filter((s) => s.id !== data.id),
-      offeringSessions: (blob.offeringSessions || []).map((s) =>
-        s.section_id === data.id ? { ...s, section_id: null } : s,
-      ),
-    })
-    return { ok: true as const }
+    const { doctor } = await resolveOwnerFromToken(data.accessToken)
+    return deleteToBin(doctor, 'section', data.id)
   })
 
 export const upsertSession = createServerFn({ method: 'POST' })
@@ -364,13 +350,8 @@ export const deleteSession = createServerFn({ method: 'POST' })
   .validator(tokenInput.extend({ id: z.string().min(1) }))
   .handler(async ({ data }) => {
     if (!data.accessToken) throw new Error('Sign in required')
-    const ctx = await resolveOwnerFromToken(data.accessToken)
-    const db = createOwnerSupabase(data.accessToken)
-    const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
-    await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, {
-      offeringSessions: (blob.offeringSessions || []).filter((s) => s.id !== data.id),
-    })
-    return { ok: true as const }
+    const { doctor } = await resolveOwnerFromToken(data.accessToken)
+    return deleteToBin(doctor, 'session', data.id)
   })
 
 export const getPublicOffering = createServerFn({ method: 'GET' })

@@ -7,6 +7,7 @@ import {
   Scripts,
 } from '@tanstack/react-router'
 import { AssistantSessionProvider } from '~/components/AssistantSession'
+import { BinProvider } from '~/components/BinProvider'
 import { DeskProvider } from '~/components/DeskProvider'
 import { FeaturesProvider } from '~/components/FeaturesProvider'
 import { LOOK_SCRIPT } from '~/lib/look'
@@ -42,9 +43,11 @@ function RootComponent() {
     <RootDocument>
       <FeaturesProvider>
         <DeskProvider>
-          <AssistantSessionProvider>
-            <Outlet />
-          </AssistantSessionProvider>
+          <BinProvider>
+            <AssistantSessionProvider>
+              <Outlet />
+            </AssistantSessionProvider>
+          </BinProvider>
         </DeskProvider>
       </FeaturesProvider>
     </RootDocument>

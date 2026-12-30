@@ -9,12 +9,14 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { useBin } from '~/components/BinProvider'
 import { useDesk } from '~/components/DeskProvider'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import {
   emailBodyHtml,
   turnForModel,
   answerToShare,
+  saysUndo,
   type ActionCard,
   type AssistantAction,
   type AssistantLink,
@@ -24,9 +26,10 @@ import {
 import { packChatForTransport } from '~/lib/assistant-context-window'
 import type { UploadedMedia } from '~/lib/media-files'
 import { uploadMedia, type UploadProgress } from '~/lib/media-upload'
+import { binTitle, putPartBack, removedSiteParts } from '~/lib/bin'
 import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { EMAIL_DRAFT_EVENT, EMAIL_TEMPLATE_STORAGE_KEY } from '~/lib/email-html'
-import { clearOfferingDraft, hasOfferingDraft, offeringDraftKey, saveOfferingDraft } from '~/lib/offering-draft'
+import { hasOfferingDraft, offeringDraftKey, saveOfferingDraft } from '~/lib/offering-draft'
 import { getAccessToken } from '~/lib/session'
 import { siteFingerprint, type SiteConfig } from '~/lib/site-config'
 import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
@@ -93,6 +96,8 @@ type AssistantSessionValue = {
   decline: (card: ActionCard) => void
   /** The owner chose another place, or described the photo, on its card. */
   adjust: (card: ActionCard, change: { place?: string; alt?: string }) => void
+  /** Brings back what a card deleted. */
+  undo: (card: ActionCard) => void
   /** Opens a finished card again, to put the file somewhere else. */
   moveIt: (card: ActionCard) => void
   /** Opens a suggested offering in the form instead of creating it as it is. */
@@ -100,6 +105,9 @@ type AssistantSessionValue = {
 }
 
 const AssistantSessionContext = createContext<AssistantSessionValue | null>(null)
+
+/** These change the website, so an open builder has to hear about them. */
+const SITE_ACTIONS = new Set<AssistantAction['kind']>(['edit-site', 'place-media', 'bring-back'])
 
 const EMPTY: Store = { activeId: '', chats: [] }
 
@@ -134,7 +142,9 @@ function readStore(key: string): Store {
     return mapCards(store, (card) =>
       card.status === 'running'
         ? { ...card, status: 'failed', note: 'The page closed before I heard back. Check if it is there before you try again.' }
-        : card,
+        : card.undoing
+          ? { ...card, undoing: false }
+          : card,
     )
   } catch {
     return EMPTY
@@ -153,6 +163,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
   const desk = useDesk()
   const features = useFrontdeskFeatures()
   const navigate = useNavigate()
+  const bin = useBin()
   const userId = features.status === 'ready' ? features.session.userId : ''
   const role = desk.role || ''
   const key = userId && role ? storageKey(userId, role) : ''
@@ -409,7 +420,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       void (async () => {
         try {
           const accessToken = (await getAccessToken()) || undefined
-          const live = action.kind === 'edit-site' || action.kind === 'place-media' ? liveSiteDraft() : null
+          const live = SITE_ACTIONS.has(action.kind) ? liveSiteDraft() : null
           const from = action.kind === 'place-media' ? card.placed : undefined
           const result = await runAssistantAction({
             data: { accessToken, action: action.kind === 'share-offering' ? { ...action, to: action.to! } : action, ...(live ? { site: live } : {}), ...(from ? { from } : {}) },
@@ -420,14 +431,22 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
               updateCard(id, { status: 'failed', note: 'The draft changed while I worked, so I left it alone. Try again.' })
               return
             }
-            applyLiveSiteDraft(result.site as SiteConfig)
+            const next = result.site as SiteConfig
+            applyLiveSiteDraft(next)
+            const gone = live ? removedSiteParts(live, next) : []
+            if (gone.length) {
+              bin.offerUndo(`${gone.map((part) => `“${binTitle(part)}”`).join(' and ')} ${gone.length === 1 ? 'is' : 'are'} deleted from your draft.`, () => {
+                const now = liveSiteDraft()
+                if (!now) throw new Error('The draft is not open any more. What you had saved is still there.')
+                applyLiveSiteDraft(gone.reduce((site, part) => putPartBack(site, part, true)?.site ?? site, now))
+                return gone.length === 1 ? 'It is back.' : 'They are back.'
+              })
+            }
           }
-          updateCard(id, { status: result.ok ? 'done' : 'failed', note: result.note, link: result.link, url: result.url, ...(result.placed ? { placed: result.placed } : {}) })
+          updateCard(id, { status: result.ok ? 'done' : 'failed', note: result.note, link: result.link, url: result.url, binned: result.binned, ...(result.placed ? { placed: result.placed } : {}) })
           if (!result.ok) return
           if (result.next) addCardAfter(id, result.next)
-          if (action.kind === 'remove-offering') clearOfferingDraft(offeringDraftKey(userId, action.offeringId))
-          const onSite = action.kind === 'edit-site' || action.kind === 'place-media'
-          if (onSite && !result.site) window.dispatchEvent(new Event('nx-storefront-reload'))
+          if (SITE_ACTIONS.has(action.kind) && !result.site) window.dispatchEvent(new Event('nx-storefront-reload'))
           if (action.kind !== 'edit-site') window.dispatchEvent(new Event('nx-offerings-changed'))
         } catch (e) {
           if (keyRef.current === account) {
@@ -438,7 +457,34 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
         }
       })()
     },
-    [addCardAfter, desk.role, navigate, updateCard, userId],
+    [addCardAfter, bin, desk.role, navigate, updateCard],
+  )
+
+  const undo = useCallback(
+    (card: ActionCard) => {
+      const { id, binned } = card
+      if (!canUseAssistant(desk.role) || !binned?.length || running.current.has(id)) return
+      running.current.add(id)
+      updateCard(id, { undoing: true })
+      const account = keyRef.current
+      void (async () => {
+        const notes: string[] = []
+        let left = binned
+        try {
+          for (const binId of binned) {
+            notes.push((await bin.bringBack(binId)).note)
+            left = left.filter((x) => x !== binId)
+          }
+          if (keyRef.current === account) updateCard(id, { status: 'undone', undoing: false, binned: [], note: notes.join(' ') })
+        } catch (e) {
+          notes.push(e instanceof Error ? e.message : 'It did not come back. Look in the Bin.')
+          if (keyRef.current === account) updateCard(id, { undoing: false, binned: left, note: notes.join(' ') })
+        } finally {
+          running.current.delete(id)
+        }
+      })()
+    },
+    [bin, desk.role, updateCard],
   )
 
   const decline = useCallback(
@@ -489,10 +535,17 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
         else approve({ ...asked, action: { ...asked.action, to: said } })
         return
       }
+      const deleted = !sent.length && saysUndo(q) ? [...(history.at(-2)?.cards ?? [])].reverse().find((c) => c.status === 'done' && c.binned?.length) : undefined
+      if (deleted) {
+        const before = history.map((t) => (t.cards?.includes(deleted) ? { ...t, cards: t.cards.filter((c) => c !== deleted) } : t))
+        saveTurns(id, [...before, { role: 'assistant', content: 'On it.', cards: [deleted] }])
+        undo(deleted)
+        return
+      }
       saveTurns(id, history)
       void send(id, history, screen)
     },
-    [approve, changeFiles, decline, desk.role, saveTurns, send],
+    [approve, changeFiles, decline, desk.role, saveTurns, send, undo],
   )
 
   const adjust = useCallback(
@@ -541,6 +594,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       attach,
       detach,
       adjust,
+      undo,
       moveIt,
       busy,
       steps,
@@ -562,7 +616,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       decline,
       editFirst,
     }),
-    [turns, draft, files, attach, detach, adjust, moveIt, busy, steps, stopped, error, unread, panelOpen, historyOpen, store.chats, setPanelOpen, ask, retry, stop, startNewChat, switchTo, approve, decline, editFirst],
+    [turns, draft, files, attach, detach, adjust, undo, moveIt, busy, steps, stopped, error, unread, panelOpen, historyOpen, store.chats, setPanelOpen, ask, retry, stop, startNewChat, switchTo, approve, decline, editFirst],
   )
 
   return <AssistantSessionContext.Provider value={value}>{children}</AssistantSessionContext.Provider>

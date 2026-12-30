@@ -1,10 +1,12 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppShell } from '~/components/AppShell'
+import { useBin } from '~/components/BinProvider'
 import { FeatureGate } from '~/components/FeatureGate'
 import { MoreToggle } from '~/components/MoreToggle'
 import { KIND_LABELS, OfferingCreatePanel, TERM_LABELS } from '~/components/offerings/create-panel'
 import { WhoCanSee } from '~/components/offerings/who-can-see'
+import { RowMenu } from '~/components/RowMenu'
 import { PlansPanel } from '~/components/offerings/plans-panel'
 import type { OfferingQuickAction } from '~/components/CreateMenu'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
@@ -16,6 +18,7 @@ import { getAccessToken } from '~/lib/session'
 import type { OwnerOffering, OwnerPlan } from '~/lib/types'
 import {
   deleteOffering,
+  deletePlan,
   deleteSection,
   deleteSession,
   linkPlanToOffering,
@@ -66,6 +69,7 @@ function OfferingsPage() {
   const [detailTool, setDetailTool] = useState<'plans' | 'sections' | 'session'>('plans')
   const detailRef = useRef<HTMLElement>(null)
   const topRef = useRef<HTMLDivElement>(null)
+  const bin = useBin()
   const { do: quickAction, focus } = Route.useSearch()
   const navigate = useNavigate()
 
@@ -145,6 +149,14 @@ function OfferingsPage() {
     }
   }
 
+  /** Deletes at once and offers Undo, so there is nothing to confirm. */
+  const remove = (action: (accessToken: string | undefined) => Promise<{ binId: string | null; note: string }>) =>
+    runDetail(async () => {
+      const { binId, note } = await action((await getAccessToken()) || undefined)
+      setMsg(null)
+      bin.offerUndo(note, binId ? async () => (await bin.bringBack(binId)).note : undefined)
+    }, 'Could not delete it')
+
   const lastData = useRef<OfferingsData | null>(null)
   if (state.status === 'ready') lastData.current = state.data
   // Keep the page (and an open create panel) mounted while a save reloads the catalog.
@@ -181,8 +193,24 @@ function OfferingsPage() {
   const unattachedPlans = plans.filter((p) => !currentPlans.some((c) => c.id === p.id))
   const editing = panel && panel !== 'new' ? offerings.find((o) => o.id === panel) || null : null
 
+  const offerRelink = (said: string, link: { offeringId: string; planId: string }) =>
+    bin.offerUndo(said, async () => {
+      const accessToken = (await getAccessToken()) || undefined
+      await linkPlanToOffering({ data: { accessToken, ...link } })
+      window.dispatchEvent(new Event('nx-offerings-changed'))
+      return 'It is back.'
+    }, false)
+
   const plansPanel = (
-    <PlansPanel plans={plans} links={planLinks} offerings={offerings} onChanged={state.reload} onMessage={setMsg} />
+    <PlansPanel
+      plans={plans}
+      links={planLinks}
+      offerings={offerings}
+      onChanged={state.reload}
+      onMessage={setMsg}
+      onDetached={offerRelink}
+      onDelete={(id) => remove((accessToken) => deletePlan({ data: { accessToken, id } }))}
+    />
   )
 
   return (
@@ -200,6 +228,17 @@ function OfferingsPage() {
             onClick={() => setPlansOpen((v) => !v)}
           >
             Plans <span className="nx-off-count">{plans.length}</span>
+          </button>
+          <button
+            type="button"
+            className="nx-btn nx-btn-ghost"
+            aria-expanded={bin.open}
+            onClick={() => {
+              setPlansOpen(false)
+              bin.setOpen(!bin.open)
+            }}
+          >
+            Bin
           </button>
           <button type="button" className="nx-btn nx-btn-primary" onClick={() => openPanel('new')}>
             New offering
@@ -276,14 +315,7 @@ function OfferingsPage() {
               }}
               onEdit={() => openPanel(o)}
               onRemove={() => {
-                if (!confirm(`Remove “${o.title}”? Its plans stay in your Plans list.`)) return
-                void runDetail(async () => {
-                  const accessToken = (await getAccessToken()) || undefined
-                  await deleteOffering({ data: { accessToken, id: o.id } })
-                  if (activeOffering === o.id) setActiveOffering(null)
-                  if (panel === o.id) setPanel(null)
-                  clearOfferingDraft(draftKeyFor(o.id))
-                }, 'Delete failed')
+                void remove((accessToken) => deleteOffering({ data: { accessToken, id: o.id } }))
               }}
             />
           ))}
@@ -372,18 +404,12 @@ function OfferingsPage() {
                     type="button"
                     className="nx-btn nx-btn-ghost"
                     disabled={busy}
-                    aria-label={`Remove session ${s.title}`}
+                    aria-label={`Delete session ${s.title}`}
                     onClick={() => {
-                      const when = new Date(s.starts_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
-                      const google = s.google_event_id ? ' It stays in your Google Calendar until you delete it there.' : ''
-                      if (!confirm(`Remove “${s.title}” on ${when}?${google}`)) return
-                      void runDetail(async () => {
-                        const accessToken = (await getAccessToken()) || undefined
-                        await deleteSession({ data: { accessToken, id: s.id } })
-                      }, 'Could not remove the session')
+                      void remove((accessToken) => deleteSession({ data: { accessToken, id: s.id } }))
                     }}
                   >
-                    Remove
+                    Delete
                   </button>
                 </div>
               ))
@@ -432,9 +458,9 @@ function OfferingsPage() {
                           onClick={() =>
                             void runDetail(async () => {
                               const accessToken = (await getAccessToken()) || undefined
-                              await unlinkPlanFromOffering({
-                                data: { accessToken, offeringId: current.id, planId: p.id },
-                              })
+                              const link = { offeringId: current.id, planId: p.id }
+                              await unlinkPlanFromOffering({ data: { accessToken, ...link } })
+                              offerRelink(`“${p.name}” is off “${current.title}”.`, link)
                             }, 'Could not detach the plan')
                           }
                         >
@@ -508,23 +534,13 @@ function OfferingsPage() {
                       type="button"
                       className="nx-btn nx-btn-ghost"
                       disabled={busy}
-                      aria-label={`Remove section ${s.title}`}
+                      aria-label={`Delete section ${s.title}`}
                       onClick={() => {
-                        const inside = currentSessions.filter((x) => x.section_id === s.id).length
-                        const stays =
-                          inside === 0
-                            ? ''
-                            : inside === 1
-                              ? ' Its session stays, without a section.'
-                              : ` Its ${inside} sessions stay, without a section.`
-                        if (!confirm(`Remove the section “${s.title}”?${stays}`)) return
-                        void runDetail(async () => {
-                          const accessToken = (await getAccessToken()) || undefined
-                          await deleteSection({ data: { accessToken, id: s.id } })
-                        }, 'Could not remove the section')
+                        if (activeSection === s.id) setActiveSection('')
+                        void remove((accessToken) => deleteSection({ data: { accessToken, id: s.id } }))
                       }}
                     >
-                      Remove
+                      Delete
                     </button>
                   </div>
                 ))}
@@ -679,17 +695,15 @@ function OfferingCard(props: {
             </button>
           </div>
         </div>
-        <button
-          type="button"
-          className="nx-off-remove"
-          disabled={props.busy}
-          onClick={props.onRemove}
-          aria-label={`Remove ${o.title}`}
-          title="Remove offering"
-        >
-          ×
-        </button>
       </div>
+      <RowMenu
+        label={`More for ${o.title}`}
+        items={[
+          { label: 'Edit', onPick: props.onEdit },
+          { label: 'Manage', onPick: props.onManage },
+          { label: 'Delete', danger: true, disabled: props.busy, onPick: props.onRemove },
+        ]}
+      />
     </li>
   )
 }

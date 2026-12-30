@@ -31,7 +31,7 @@ import {
   persistSlug,
   planCatalog,
   resolveOwnerSlug,
-  writeDraft,
+  saveDraft,
 } from '~/server/assistant-site'
 
 const tokenInput = z.object({
@@ -40,7 +40,11 @@ const tokenInput = z.object({
 
 const siteInput = tokenInput.extend({
   site: z.unknown().optional(),
+  /** The draft as it was last saved. Pages and sections it has and `site` does not go to the Bin. */
+  was: z.unknown().optional(),
 })
+
+const savedSite = (was: unknown, opts: Parameters<typeof sanitizeSiteConfig>[1]) => (was ? sanitizeSiteConfig(was, opts) : null)
 
 /** Merges into the stored binding so saved domains and analytics survive. */
 async function patchStorefrontLink(
@@ -130,7 +134,7 @@ export const getStorefront = createServerFn({ method: 'POST' })
     // Added after the comparison: a host that strips the field must not be rewritten on every visit.
     const site = withStoredAnalytics(merged, blob.storefront?.gaMeasurementId)
     if (needsWrite && !draftError) {
-      const written = await writeDraft(slug, site)
+      const written = await saveDraft(ctx.doctor.id, slug, base, site)
       if (written.ok) synced = true
       else syncError = written.error
     }
@@ -195,16 +199,12 @@ export const saveStorefrontDraft = createServerFn({ method: 'POST' })
       blob.storefront?.ownerSlug,
     )
 
-    const clean = sanitizeSiteConfig(data.site, {
-      ownerSlug: slug,
-      businessName,
-      contactEmail: email,
-      timezone: ctx.doctor.timezone || undefined,
-    })
+    const siteOpts = { ownerSlug: slug, businessName, contactEmail: email, timezone: ctx.doctor.timezone || undefined }
+    const clean = sanitizeSiteConfig(data.site, siteOpts)
     const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName, planCatalog(blob))
     const gaMeasurementId = submittedGaId(data.site)
 
-    const written = await writeDraft(slug, site)
+    const written = await saveDraft(ctx.doctor.id, slug, savedSite(data.was, siteOpts) ?? clean, site)
     if (!written.ok) throw new Error(written.error)
     await patchStorefrontLink(ctx.doctor.id, slug, { gaMeasurementId })
 
@@ -240,16 +240,12 @@ export const publishStorefront = createServerFn({ method: 'POST' })
       blob.storefront?.ownerSlug,
     )
 
-    const clean = sanitizeSiteConfig(data.site, {
-      ownerSlug: slug,
-      businessName,
-      contactEmail: email,
-      timezone: ctx.doctor.timezone || undefined,
-    })
+    const siteOpts = { ownerSlug: slug, businessName, contactEmail: email, timezone: ctx.doctor.timezone || undefined }
+    const clean = sanitizeSiteConfig(data.site, siteOpts)
     const site = mergeFrontdeskOfferings(clean, blob.offerings || [], businessName, planCatalog(blob))
     const gaMeasurementId = submittedGaId(data.site)
 
-    const written = await writeDraft(slug, site)
+    const written = await saveDraft(ctx.doctor.id, slug, savedSite(data.was, siteOpts) ?? clean, site)
     if (!written.ok) {
       throw new Error(`Draft save failed: ${written.error}`)
     }

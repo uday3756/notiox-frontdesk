@@ -13,6 +13,7 @@ import {
   type OfferingFields,
   type SiteEdits,
 } from '~/lib/assistant-actions'
+import { binView, type BinEntry } from '~/lib/bin'
 import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { normalizeFrontdeskFeatures } from '~/lib/frontdesk-features'
 import { choosePlace, mediaPlaces, placeOnSite, takeOffSite, type Placed } from '~/lib/media-places'
@@ -22,9 +23,10 @@ import { applySiteAssistantEdits } from '~/lib/site-assistant'
 import { SITE_COLOR_KEYS, siteFingerprint, type SiteConfig } from '~/lib/site-config'
 import type { OwnerClient, OwnerOffering } from '~/lib/types'
 import { loadAssistantSite, saveAssistantDraft } from '~/server/assistant-site'
+import { restoreFromBin, type Binned } from '~/server/bin-restore'
 import { requireFeature, resolveDeskFromToken, type DeskContext } from '~/server/desk-scope'
 import { loadWorkspace, type WorkspaceBlob } from '~/server/fd-store'
-import { removeOwnerOffering, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
+import { deleteToBin, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
 import { isOwnUpload } from '~/server/media-bucket'
 
 const MAX_CARDS = 5
@@ -97,6 +99,11 @@ function shareActions(raw: unknown, offerings: OwnerOffering[], problems: string
   return [...actions.values()]
 }
 
+function bringBackAction(entry: BinEntry): AssistantAction {
+  const { id, kind, title, detail } = binView(entry)
+  return { kind: 'bring-back', binId: id, what: kind, title, detail }
+}
+
 function emailAction(raw: unknown, clients: OwnerClient[], problems: string[]): AssistantAction | null {
   const value = record(raw)
   const subject = text(value.subject, 200)
@@ -163,6 +170,10 @@ export function proposeActions(input: {
   /** Offerings the owner named themselves, used when the model leaves them out. */
   namedForRemoval: OwnerOffering[]
   removeOfferings: unknown
+  /** Everything in the Bin, what the owner named themselves, and what the model named. */
+  binned: Binned[]
+  namedToBringBack: Binned[]
+  bringBack: unknown
   email: unknown
   edits: Record<string, unknown> | null
   site: SiteConfig | null
@@ -175,6 +186,15 @@ export function proposeActions(input: {
   const actions: (AssistantAction | null)[] = []
   const problems: string[] = []
   let files = input.files?.media ?? []
+  const back = new Map(input.namedToBringBack.map((b) => [b.entry.id, b.entry]))
+  if (!back.size) {
+    for (const name of names(input.bringBack)) {
+      const match = offeringsCalled(name, input.binned)
+      if (!match.length) problems.push(`I could not find “${name}” in the Bin.`)
+      for (const b of match) back.set(b.entry.id, b.entry)
+    }
+  }
+  for (const entry of back.values()) actions.push(bringBackAction(entry))
   if (on.offerings) {
     const removals = new Map(input.namedForRemoval.map((o) => [o.id, o]))
     if (!removals.size) {
@@ -186,12 +206,14 @@ export function proposeActions(input: {
     }
     for (const o of removals.values()) actions.push(removalAction(o, input.blob))
     const cover = files.find((f) => f.type === 'image')
-    const create = createAction(input.createOffering, offerings, problems, cover?.url)
+    // Asked to bring one back, a model may also offer to make it again.
+    const create = createAction(back.size ? null : input.createOffering, offerings, problems, cover?.url)
     actions.push(create)
     actions.push(...shareActions(input.shareOffering, offerings, problems, create?.kind === 'create-offering' ? create.offering.title : undefined))
     if (create && cover) files = files.filter((f) => f !== cover)
   }
-  if (on.storefront) actions.push(siteAction(input.edits, input.site, input.siteOpts, problems))
+  const edits = back.size && input.edits ? { ...input.edits, addPages: undefined, addSections: undefined } : input.edits
+  if (on.storefront) actions.push(siteAction(edits, input.site, input.siteOpts, problems))
   const email = on.email ? emailAction(input.email, input.clients, problems) : null
   actions.push(email)
   if (email && files.length) problems.push('I cannot put a photo or video in an email from here yet. Add it in Email.')
@@ -284,6 +306,7 @@ const runInput = z.object({
         inGoogle: z.boolean(),
       }),
     }),
+    z.object({ kind: z.literal('bring-back'), binId: z.string().min(1).max(80), title: z.string() }),
     z.object({
       kind: z.literal('place-media'),
       media: uploadedMedia,
@@ -301,6 +324,8 @@ export type ActionResult = {
   /** The open website draft with the change in it. */
   site?: SiteConfig
   placed?: Placed
+  /** What it put in the Bin, for Undo. */
+  binned?: string[]
   url?: string
   /** What to ask the owner next. */
   next?: AssistantAction
@@ -332,7 +357,7 @@ async function placeMedia(desk: DeskContext, blob: WorkspaceBlob, accessToken: s
   let changedSite: SiteConfig | undefined
   if (!toOffering || leavesSite) {
     requireFeature(desk, 'storefront')
-    const { slug, site, businessName, email } = await loadAssistantSite(desk.doctor, blob, data.site)
+    const { slug, site, saved, businessName, email } = await loadAssistantSite(desk.doctor, blob, data.site)
     const opts = siteOptions(slug, businessName, email, desk.doctor.timezone)
     let next = leavesSite ? takeOffSite(site, from!, action.media.url, opts) : site
     if (!toOffering) {
@@ -343,7 +368,7 @@ async function placeMedia(desk: DeskContext, blob: WorkspaceBlob, accessToken: s
     }
     if (data.site) changedSite = next
     else if (siteFingerprint(next) !== siteFingerprint(site)) {
-      const written = await saveAssistantDraft(desk.doctor.id, slug, next)
+      const written = await saveAssistantDraft(desk.doctor.id, slug, saved, next)
       if (!written.ok) return { ok: false, note: `The draft was not saved: ${written.error}` }
     }
   }
@@ -403,6 +428,15 @@ export const runAssistantAction = createServerFn({ method: 'POST' })
       }
     }
 
+    if (action.kind === 'bring-back') {
+      const { note, focus, site } = await restoreFromBin(desk.doctor, action.binId, data.site)
+      return {
+        ok: true,
+        note,
+        ...(site ? { site } : focus ? { link: { to: '/offerings' as const, label: 'Open it', focus } } : {}),
+      }
+    }
+
     const { blob } = await loadWorkspace(desk.db, desk.doctor.id, desk.doctor.notes)
 
     if (action.kind === 'remove-offering') {
@@ -412,28 +446,26 @@ export const runAssistantAction = createServerFn({ method: 'POST' })
       if (offering.title !== action.title || impactGrew(action.impact, removalImpact(offering.id, blob))) {
         return { ok: false, note: 'It has changed since I asked, so I left it alone. Ask me again to see the latest.' }
       }
-      await removeOwnerOffering(data.accessToken, offering.id)
-      return {
-        ok: true,
-        note: `“${offering.title}” is removed. If it is on your live website, publish from Website to take it off there.`,
-      }
+      const { binId, note } = await deleteToBin(desk.doctor, 'offering', offering.id)
+      return { ok: true, note, ...(binId ? { binned: [binId] } : {}) }
     }
 
     if (action.kind === 'place-media') return placeMedia(desk, blob, data.accessToken, { ...data, action })
 
     requireFeature(desk, 'storefront')
-    const { slug, site, businessName, email } = await loadAssistantSite(desk.doctor, blob, data.site)
+    const { slug, site, saved, businessName, email } = await loadAssistantSite(desk.doctor, blob, data.site)
     const applied = applySiteAssistantEdits(site, action.edits, siteOptions(slug, businessName, email, desk.doctor.timezone))
     const { changes, problems } = splitSiteNotes(applied.notes)
     if (!changes.length || siteFingerprint(applied.site) === siteFingerprint(site)) {
       return { ok: false, note: problems.join(' ') || 'Your website draft already has this.' }
     }
     if (data.site) return { ok: true, note: 'It is in the open draft. Save the draft to keep it.', site: applied.site }
-    const written = await saveAssistantDraft(desk.doctor.id, slug, applied.site)
+    const written = await saveAssistantDraft(desk.doctor.id, slug, saved, applied.site)
     if (!written.ok) return { ok: false, note: `The draft was not saved: ${written.error}` }
     return {
       ok: true,
-      note: 'Saved in your website draft. Your live site is the same until you publish.',
+      note: `Saved in your website draft. Your live site is the same until you publish.${written.binned.length ? ' What it deleted is in the Bin.' : ''}`,
       link: { to: '/storefront', label: 'Open Website' },
+      ...(written.binned.length ? { binned: written.binned } : {}),
     }
   })

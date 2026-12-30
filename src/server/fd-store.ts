@@ -17,8 +17,10 @@ import type {
   WorkSignal,
 } from '~/lib/types'
 import { normalizeAudience } from '~/lib/audience'
+import type { BinEntry } from '~/lib/bin'
 import type { Booking, DeskSettings, DeskStaff } from '~/lib/desk'
 import type { ClientHomeLink, IntakeForm, PracticeSettings, SessionNote } from '~/lib/practice'
+import type { SetAsideOffering } from '~/lib/site-config'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 
 const MARKER = '__nxfd__'
@@ -49,6 +51,10 @@ export type WorkspaceBlob = {
   intakeForms?: IntakeForm[]
   clientHomes?: ClientHomeLink[]
   practice?: PracticeSettings | null
+  /** Deleted things that can still be brought back, newest first. */
+  bin?: BinEntry[]
+  /** Website settings of offerings that are not on the website now, for when they return. */
+  siteOfferings?: SetAsideOffering[]
   /** Changes on every write; `mutateWorkspace` compares it to detect races. */
   fdRev?: string
   bio?: string
@@ -79,6 +85,8 @@ function emptyBlob(): Blob {
     intakeForms: [],
     clientHomes: [],
     practice: null,
+    bin: [],
+    siteOfferings: [],
     bio: '',
   }
 }
@@ -255,6 +263,8 @@ export async function loadWorkspace(
       intakeForms: notesBlob.intakeForms || [],
       clientHomes: notesBlob.clientHomes || [],
       practice: notesBlob.practice ?? null,
+      bin: notesBlob.bin || [],
+      siteOfferings: notesBlob.siteOfferings || [],
       fdRev: notesBlob.fdRev,
     },
   }
@@ -312,9 +322,9 @@ export async function mutateWorkspace<T>(
 }
 
 /**
- * Persist the workspace for the owner-side editors. Staff, unlock codes, desk settings
- * and bookings are only ever changed through `mutateWorkspace`, so the stored values
- * win over whatever this request loaded earlier.
+ * Persist the workspace for the owner-side editors. Staff, unlock codes, desk settings,
+ * bookings and the Bin are only ever changed through `mutateWorkspace`, so the stored
+ * values win over whatever this request loaded earlier.
  */
 export async function saveNotesBlob(
   _db: SupabaseClient,
@@ -323,8 +333,8 @@ export async function saveNotesBlob(
   blob: Blob,
 ) {
   await mutateWorkspace(doctorId, (current) => {
-    const { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice } = current
-    Object.assign(current, blob, { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice })
+    const { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice, bin, siteOfferings } = current
+    Object.assign(current, blob, { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice, bin, siteOfferings })
     return { result: undefined, changed: true, bio }
   })
 }
@@ -474,16 +484,17 @@ export async function saveSmtpConfig(
   return smtp
 }
 
+/** Saves only the parts in `patch`. Everything else keeps what is stored now, so a slow save cannot bring back what was deleted meanwhile. */
 export async function saveWorkspacePatch(
-  db: SupabaseClient,
+  _db: SupabaseClient,
   doctorId: string,
-  notes: string | null,
+  _notes: string | null,
   patch: Partial<WorkspaceBlob>,
-): Promise<WorkspaceBlob> {
-  const { bio, blob } = splitDoctorNotes(notes)
-  Object.assign(blob, patch)
-  await saveNotesBlob(db, doctorId, bio, blob)
-  return blob
+) {
+  await mutateWorkspace(doctorId, (current) => {
+    Object.assign(current, patch)
+    return { result: null, changed: true }
+  })
 }
 
 export async function saveAudienceConfig(
