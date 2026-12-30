@@ -585,7 +585,7 @@ code {
 
 .nx-off-create {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   align-items: start;
   margin-bottom: 1.25rem;
@@ -905,6 +905,45 @@ code {
 
 .nx-off-detail {
   scroll-margin-top: 4.5rem;
+}
+
+.nx-off-detail-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.nx-off-session-list {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.nx-off-session-row {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.nx-more-panel {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--nx-line);
+}
+
+.nx-more-panel[hidden] {
+  display: none;
+}
+
+.nx-more-carousel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 
 .nx-off-drawer {
