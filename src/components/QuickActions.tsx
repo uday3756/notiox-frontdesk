@@ -119,6 +119,8 @@ export function QuickActions() {
     if (!open) return
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        // Handled here, so a panel open behind the menu stays open.
+        e.preventDefault()
         setOpen(false)
         refocusing.current = true
         rootRef.current?.querySelector<HTMLButtonElement>('.nx-qa-fab')?.focus()
@@ -128,10 +130,10 @@ export function QuickActions() {
     function onDown(e: PointerEvent) {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerdown', onDown)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('pointerdown', onDown)
     }
   }, [open])
