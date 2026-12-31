@@ -24,9 +24,10 @@ import {
   getStoredMode,
   markActivity,
   setStoredMode,
+  signInPath,
 } from '~/lib/device'
 import { clearAllOfferingDrafts } from '~/lib/offering-draft'
-import { getAccessToken, signOutHere, signOutOwner } from '~/lib/session'
+import { readSession, signOutHere, signOutOwner } from '~/lib/session'
 
 type DeskContextValue = {
   role: DeskRole | null
@@ -38,6 +39,9 @@ type DeskContextValue = {
   setMode: (mode: DeskMode) => void
   leave: () => Promise<void>
 }
+
+/** How long to wait before looking again when the server could not be reached. */
+const LOOK_AGAIN_MS = 4000
 
 const DeskContext = createContext<DeskContextValue | null>(null)
 
@@ -54,6 +58,7 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   // Lags `pathname` while navigating: it is the page actually on screen.
   const renderedPath = useRouterState({ select: (s) => s.matches.at(-1)?.pathname ?? '/' })
   const features = useFrontdeskFeatures()
+  const { reload } = features
   const session = features.status === 'ready' ? features.session : null
   const role = session?.role ?? null
   const [mode, setModeState] = useState<DeskMode>('admin')
@@ -88,21 +93,37 @@ export function DeskProvider({ children }: { children: ReactNode }) {
 
   const signedOut = features.status === 'idle'
   const blocked = role === 'staff' && (isAdminPath(pathname) || isAdminPath(renderedPath))
-  // Hold admin pages back until we know the role, so staff never see them flash.
-  const checking = features.status === 'loading' && !isPublicPath(pathname)
+  // Hold pages back until we know who this is, so nobody sees one flash that is not theirs.
+  const checking =
+    (signedOut || features.status === 'loading') && !(isPublicPath(pathname) && isPublicPath(renderedPath))
+  const [offline, setOffline] = useState(false)
 
   useEffect(() => {
     if (blocked) void navigate({ to: DESK_HOME, replace: true })
   }, [blocked, navigate])
 
-  // A locked shared desk reached by Back or a bookmark belongs on the PIN screen.
+  // A page reached signed out, by Back or a saved link, leads to signing in.
   useEffect(() => {
-    if (!signedOut || isPublicPath(pathname) || !getDeviceToken()) return
-    // Re-read the session: `idle` can trail a sign-in that just happened.
-    void getAccessToken().then((token) => {
-      if (!token) void navigate({ to: '/lock', replace: true })
-    })
-  }, [signedOut, pathname, navigate])
+    if (!signedOut || isPublicPath(pathname)) return
+    let over = false
+    let timer: number | undefined
+    let misses = 0
+    // Re-read the session: `idle` can trail a sign-in that just happened, or be a bad connection.
+    const look = async () => {
+      const gone = await readSession().then((s) => s.signedOut, () => false)
+      if (over) return
+      if (gone) return void navigate({ to: signInPath(), replace: true })
+      setOffline(misses++ > 0)
+      void reload()
+      timer = window.setTimeout(() => void look(), LOOK_AGAIN_MS)
+    }
+    void look()
+    return () => {
+      over = true
+      window.clearTimeout(timer)
+      setOffline(false)
+    }
+  }, [signedOut, pathname, navigate, reload])
 
   const shared = paired && role === 'staff'
 
@@ -129,7 +150,9 @@ export function DeskProvider({ children }: { children: ReactNode }) {
   return (
     <DeskContext.Provider value={value}>
       {blocked || checking ? (
-        <p style={{ color: 'var(--nx-muted)', padding: '1.25rem' }}>Checking access…</p>
+        <p style={{ color: 'var(--nx-muted)', padding: '1.25rem' }} role="status">
+          {offline ? 'No connection. This page opens by itself when it is back.' : 'Checking access…'}
+        </p>
       ) : (
         children
       )}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { AppShell } from '~/components/AppShell'
 import { useFrontdeskFeatures } from '~/components/FeaturesProvider'
 import {
@@ -21,10 +21,6 @@ export function FeatureGate({
   children: ReactNode
 }) {
   const features = useFrontdeskFeatures()
-
-  useEffect(() => {
-    if (features.status === 'idle') void features.reload()
-  }, [features.status, features.reload])
 
   if (features.status === 'idle' || features.status === 'loading') {
     return (

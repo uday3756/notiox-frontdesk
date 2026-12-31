@@ -1,10 +1,20 @@
+/**
+ * Browser-only: the current access token. `signedOut` is true only when there is certainly no session:
+ * one that could not be renewed because the connection failed is still a session.
+ */
+export async function readSession(): Promise<{ token: string | null; signedOut: boolean }> {
+  const sb = await ensureSupabaseBrowser()
+  if (!sb) return { token: null, signedOut: true }
+  const { data, error } = await sb.auth.getSession()
+  if (data.session) return { token: data.session.access_token, signedOut: false }
+  const { isAuthRetryableFetchError } = await import('@supabase/supabase-js')
+  return { token: null, signedOut: !isAuthRetryableFetchError(error) }
+}
+
 /** Browser-only: current access token for owner-scoped server calls */
 export async function getAccessToken(): Promise<string | null> {
   if (typeof window === 'undefined') return null
-  const sb = await ensureSupabaseBrowser()
-  if (!sb) return null
-  const { data } = await sb.auth.getSession()
-  return data.session?.access_token ?? null
+  return (await readSession()).token
 }
 
 export async function requireAccessToken(): Promise<string> {
