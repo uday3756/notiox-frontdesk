@@ -17,6 +17,7 @@ import { Route as ClientsRouteImport } from './routes/clients'
 import { Route as CodesRouteImport } from './routes/codes'
 import { Route as DashboardRouteImport } from './routes/dashboard'
 import { Route as EmailRouteImport } from './routes/email'
+import { Route as InsightsRouteImport } from './routes/insights'
 import { Route as LockRouteImport } from './routes/lock'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OfferingsRouteImport } from './routes/offerings'
@@ -75,6 +76,11 @@ const DashboardRoute = DashboardRouteImport.update({
 const EmailRoute = EmailRouteImport.update({
   id: '/email',
   path: '/email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InsightsRoute = InsightsRouteImport.update({
+  id: '/insights',
+  path: '/insights',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LockRoute = LockRouteImport.update({
@@ -183,6 +189,7 @@ export interface FileRoutesByFullPath {
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
   '/email': typeof EmailRouteWithChildren
+  '/insights': typeof InsightsRoute
   '/lock': typeof LockRoute
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
@@ -210,6 +217,7 @@ export interface FileRoutesByTo {
   '/calendar': typeof CalendarRoute
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
+  '/insights': typeof InsightsRoute
   '/lock': typeof LockRoute
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
@@ -240,6 +248,7 @@ export interface FileRoutesById {
   '/codes': typeof CodesRoute
   '/dashboard': typeof DashboardRoute
   '/email': typeof EmailRouteWithChildren
+  '/insights': typeof InsightsRoute
   '/lock': typeof LockRoute
   '/login': typeof LoginRoute
   '/offerings': typeof OfferingsRoute
@@ -271,6 +280,7 @@ export interface FileRouteTypes {
     | '/codes'
     | '/dashboard'
     | '/email'
+    | '/insights'
     | '/lock'
     | '/login'
     | '/offerings'
@@ -298,6 +308,7 @@ export interface FileRouteTypes {
     | '/calendar'
     | '/codes'
     | '/dashboard'
+    | '/insights'
     | '/lock'
     | '/login'
     | '/offerings'
@@ -327,6 +338,7 @@ export interface FileRouteTypes {
     | '/codes'
     | '/dashboard'
     | '/email'
+    | '/insights'
     | '/lock'
     | '/login'
     | '/offerings'
@@ -357,6 +369,7 @@ export interface RootRouteChildren {
   CodesRoute: typeof CodesRoute
   DashboardRoute: typeof DashboardRoute
   EmailRoute: typeof EmailRouteWithChildren
+  InsightsRoute: typeof InsightsRoute
   LockRoute: typeof LockRoute
   LoginRoute: typeof LoginRoute
   OfferingsRoute: typeof OfferingsRoute
@@ -430,6 +443,13 @@ declare module '@tanstack/react-router' {
       path: '/email'
       fullPath: '/email'
       preLoaderRoute: typeof EmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/insights': {
+      id: '/insights'
+      path: '/insights'
+      fullPath: '/insights'
+      preLoaderRoute: typeof InsightsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/lock': {
@@ -602,6 +622,7 @@ const rootRouteChildren: RootRouteChildren = {
   CodesRoute: CodesRoute,
   DashboardRoute: DashboardRoute,
   EmailRoute: EmailRouteWithChildren,
+  InsightsRoute: InsightsRoute,
   LockRoute: LockRoute,
   LoginRoute: LoginRoute,
   OfferingsRoute: OfferingsRoute,

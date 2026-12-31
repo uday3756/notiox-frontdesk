@@ -44,7 +44,7 @@ export type CampaignCounts = {
 export type SendState = 'more' | 'done' | 'busy' | 'paused'
 
 /** Writes the email for one person. `personId` is the secret in their opt-out link. */
-export type Compose = (person: CampaignPerson) => { subject: string; html: string; stopUrl: string }
+export type Compose = (person: CampaignPerson) => { subject: string; html: string; stopUrl: string; replyTo?: string }
 
 async function call<T>(db: SupabaseClient, name: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await db.rpc(name, args)

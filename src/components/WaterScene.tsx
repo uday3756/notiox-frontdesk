@@ -1,7 +1,14 @@
-/** The sea behind the glass panels. Decoration only, and it never moves by itself. */
+import type { CSSProperties } from 'react'
+import { useFinishedJobs } from '~/lib/today-store'
+
+/** How far the water can rise before it reaches the menu. */
+const FULL = 5
+
+/** The sea behind the glass panels. Decoration only: it rises a little with every job done on Today. */
 export function WaterScene() {
+  const risen = Math.min(useFinishedJobs(), FULL)
   return (
-    <div className="nx-scene" aria-hidden="true">
+    <div className="nx-scene" aria-hidden="true" style={{ '--sea-up': risen } as CSSProperties}>
       <i className="nx-scene-sun" />
       <i className="nx-scene-ray" />
       <div className="nx-scene-sea">

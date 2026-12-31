@@ -22,7 +22,14 @@ const tasks: NavItem = {
 }
 
 export const ADMIN_NAV: NavItem[] = [
-  { key: 'home', label: 'Home', pages: [{ to: '/dashboard', label: 'Home', feature: 'dashboard' }] },
+  {
+    key: 'home',
+    label: 'Today',
+    pages: [
+      { to: '/dashboard', label: 'Today', feature: 'dashboard' },
+      { to: '/insights', label: 'Details', feature: 'dashboard' },
+    ],
+  },
   {
     key: 'clients',
     label: 'Clients',
