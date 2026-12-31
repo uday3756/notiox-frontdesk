@@ -15,7 +15,7 @@ import {
   normalizeFrontdeskFeatures,
   type FrontdeskFeatures,
 } from '~/lib/frontdesk-features'
-import { ensureSupabaseBrowser, getAccessToken } from '~/lib/session'
+import { ensureSupabaseBrowser, readSession } from '~/lib/session'
 import { getBootstrap } from '~/server/data'
 
 /** Who is signed in, as resolved by the server. */
@@ -42,7 +42,7 @@ const FeaturesContext = createContext<FeaturesContextValue | null>(null)
 
 /**
  * Loads `doctors.frontdesk_features` for the signed-in owner (via bootstrap /
- * RLS `user_id = auth.uid()`). Missing session → idle (login / public routes).
+ * RLS `user_id = auth.uid()`). Missing session → idle: `DeskProvider` sends the person to sign in.
  * Starts as `loading` so no page mounts before we know who is signed in.
  *
  * A refetch (window focus, auth event) keeps the current features on screen
@@ -54,10 +54,11 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
   const userRef = useRef<string | null>(null)
 
   const reload = useCallback(async () => {
-    const token = await getAccessToken().catch(() => null)
+    const { token, signedOut } = await readSession().catch(() => ({ token: null, signedOut: false }))
     if (!token) {
-      userRef.current = null
-      setState({ status: 'idle' })
+      if (signedOut) userRef.current = null
+      // A bad connection does not take the page, and the work on it, away.
+      setState((prev) => (!signedOut && prev.status === 'ready' ? prev : { status: 'idle' }))
       return
     }
     // A different person signed in: never keep showing the previous one's access.
@@ -110,7 +111,7 @@ export function FeaturesProvider({ children }: { children: ReactNode }) {
         void reload()
       })
       unsub = () => data.subscription.unsubscribe()
-    })
+    }, () => undefined)
 
     return () => {
       window.removeEventListener('focus', onFocus)

@@ -14,6 +14,9 @@ export const getDeviceToken = () => read(DEVICE_KEY)
 export const setDeviceToken = (token: string) => window.localStorage.setItem(DEVICE_KEY, token)
 export const clearDeviceToken = () => window.localStorage.removeItem(DEVICE_KEY)
 
+/** A shared desk goes back to its PIN screen rather than the password form. */
+export const signInPath = () => (getDeviceToken() ? '/lock' : '/login')
+
 export const getStoredMode = (): DeskMode => (read(MODE_KEY) === 'desk' ? 'desk' : 'admin')
 export const setStoredMode = (mode: DeskMode) => window.localStorage.setItem(MODE_KEY, mode)
 

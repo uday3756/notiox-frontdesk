@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { getDeviceToken } from '~/lib/device'
+import { signInPath } from '~/lib/device'
 import { getAccessToken } from '~/lib/session'
 
 type LoadState<T> =
@@ -19,9 +19,8 @@ export function useOwnerQuery<T>(
   const navigate = useNavigate()
   const [state, setState] = useState<LoadState<T>>({ status: 'loading' })
 
-  // A shared desk goes back to its PIN screen rather than the password form.
   const toSignIn = useCallback(() => {
-    void navigate({ to: getDeviceToken() ? '/lock' : '/login' })
+    void navigate({ to: signInPath() })
   }, [navigate])
 
   const reload = useCallback(async () => {
