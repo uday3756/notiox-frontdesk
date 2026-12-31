@@ -7843,6 +7843,7 @@ button.nx-off-card .nx-off-card-media {
 
 .nx-staff-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 

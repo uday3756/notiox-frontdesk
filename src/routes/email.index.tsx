@@ -58,7 +58,8 @@ function EmailPage() {
   const [testTo, setTestTo] = useState('')
   const [previewWidth, setPreviewWidth] = useState<'desktop' | 'mobile'>('desktop')
   const [campaignId, setCampaignId] = useState<string | undefined>()
-  const [tested, setTested] = useState(false)
+  /** The exact text that was tested. Who gets it is chosen after the test, so that is not part of it. */
+  const [testedText, setTestedText] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [log, setLog] = useState<string | null>(null)
 
@@ -114,7 +115,6 @@ function EmailPage() {
           setRecipientMode(parsed.recipientMode)
           setSelected(parsed.clientIds || [])
         }
-        setTested(false)
       } catch {
         /* ignore */
       }
@@ -147,16 +147,11 @@ function EmailPage() {
     })
   }, [bodyHtml, brand, extraContent, media, sampleName])
 
-  function markDirty<T>(setter: (v: T) => void) {
-    return (v: T) => {
-      setter(v)
-      setTested(false)
-    }
-  }
+  const textNow = JSON.stringify([subject, bodyHtml, extraContent, media])
+  const tested = testedText === textNow
 
   function toggle(id: string) {
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-    setTested(false)
   }
 
   function attachLink(val: string) {
@@ -167,8 +162,8 @@ function EmailPage() {
       const link = pack.links.find((l) => l.offeringId === id)
       const off = pack.offerings.find((o) => o.id === id)
       if (link) {
-        markDirty(setLinkUrl)(link.url)
-        markDirty(setLinkLabel)(off ? `Open ${off.title}` : 'Open offering')
+        setLinkUrl(link.url)
+        setLinkLabel(off ? `Open ${off.title}` : 'Open offering')
       }
     }
     if (kind === 'session') {
@@ -176,8 +171,8 @@ function EmailPage() {
       const off = sess ? pack.offerings.find((o) => o.id === sess.offering_id) : undefined
       const link = off ? pack.links.find((l) => l.offeringId === off.id) : undefined
       if (link && sess) {
-        markDirty(setLinkUrl)(`${link.url}#session-${sess.id}`)
-        markDirty(setLinkLabel)(sess.title)
+        setLinkUrl(`${link.url}#session-${sess.id}`)
+        setLinkLabel(sess.title)
       }
     }
   }
@@ -203,7 +198,6 @@ function EmailPage() {
       if (!result.ok) throw new Error('Generate failed')
       setSubject(result.subject)
       setBodyHtml(result.html)
-      setTested(false)
       setLog(
         result.source === 'llm'
           ? 'AI wrote this HTML. Send a test, then mail selected clients or extra emails.'
@@ -222,7 +216,6 @@ function EmailPage() {
     const starter = productUpdate(brand)
     setSubject(starter.subject)
     setBodyHtml(starter.bodyHtml)
-    setTested(false)
     setLog('Product update ready. Edit it, send a test, then mail clients.')
   }
 
@@ -263,10 +256,10 @@ function EmailPage() {
         },
       })
       if (result.campaignId) setCampaignId(result.campaignId)
-      setTested(result.ok)
+      setTestedText(result.ok ? textNow : undefined)
       setLog(
         result.ok
-          ? `Test sent to ${result.testedTo}. Send to clients is unlocked.`
+          ? `Test sent to ${result.testedTo}. Now choose who gets it, then press Send to clients.`
           : showTimes(result.error || 'Test send failed'),
       )
     } catch (err) {
@@ -301,7 +294,7 @@ function EmailPage() {
       })
       // This campaign is under way. Another send needs its own test.
       setCampaignId(undefined)
-      setTested(false)
+      setTestedText(undefined)
       await carryOn(campaignId)
     } catch (err) {
       setLog(err instanceof Error ? err.message : 'Send failed')
@@ -377,7 +370,7 @@ function EmailPage() {
             id="subject"
             className="nx-input"
             value={subject}
-            onChange={(e) => markDirty(setSubject)(e.target.value)}
+            onChange={(e) => setSubject(e.target.value)}
             required
           />
         </div>
@@ -390,7 +383,7 @@ function EmailPage() {
             className="nx-textarea"
             style={{ minHeight: 140, fontFamily: 'IBM Plex Mono, monospace', fontSize: '0.82rem' }}
             value={bodyHtml}
-            onChange={(e) => markDirty(setBodyHtml)(e.target.value)}
+            onChange={(e) => setBodyHtml(e.target.value)}
           />
         </div>
         <div>
@@ -403,7 +396,7 @@ function EmailPage() {
             type="url"
             placeholder="https://…"
             value={imageUrl}
-            onChange={(e) => markDirty(setImageUrl)(e.target.value)}
+            onChange={(e) => setImageUrl(e.target.value)}
           />
         </div>
         <div>
@@ -416,7 +409,7 @@ function EmailPage() {
             type="url"
             placeholder="https://youtube.com/watch?v=…"
             value={videoUrl}
-            onChange={(e) => markDirty(setVideoUrl)(e.target.value)}
+            onChange={(e) => setVideoUrl(e.target.value)}
           />
         </div>
         <div>
@@ -429,14 +422,14 @@ function EmailPage() {
             type="url"
             placeholder="https://www.notiolive.com"
             value={linkUrl}
-            onChange={(e) => markDirty(setLinkUrl)(e.target.value)}
+            onChange={(e) => setLinkUrl(e.target.value)}
           />
           <input
             className="nx-input"
             style={{ marginTop: '0.4rem' }}
             placeholder="Button label"
             value={linkLabel}
-            onChange={(e) => markDirty(setLinkLabel)(e.target.value)}
+            onChange={(e) => setLinkLabel(e.target.value)}
           />
           {state.data.offerings.offerings.some(isShared) && (
             <select
@@ -472,7 +465,7 @@ function EmailPage() {
             className="nx-textarea"
             style={{ minHeight: 64 }}
             value={extraContent}
-            onChange={(e) => markDirty(setExtraContent)(e.target.value)}
+            onChange={(e) => setExtraContent(e.target.value)}
           />
         </div>
 
@@ -488,7 +481,7 @@ function EmailPage() {
             className="nx-input"
             type="email"
             value={testTo}
-            onChange={(e) => markDirty(setTestTo)(e.target.value)}
+            onChange={(e) => setTestTo(e.target.value)}
             placeholder="you@clinic.com"
           />
         </div>
@@ -500,10 +493,7 @@ function EmailPage() {
             id="mode"
             className="nx-select"
             value={recipientMode}
-            onChange={(e) => {
-              setRecipientMode(e.target.value as 'all' | 'selected')
-              setTested(false)
-            }}
+            onChange={(e) => setRecipientMode(e.target.value as 'all' | 'selected')}
           >
             <option value="selected">Selected clients</option>
             <option value="all">All active clients</option>
@@ -536,7 +526,7 @@ function EmailPage() {
             style={{ minHeight: 64 }}
             placeholder="parent@school.edu, nurse@clinic.org"
             value={extraEmails}
-            onChange={(e) => markDirty(setExtraEmails)(e.target.value)}
+            onChange={(e) => setExtraEmails(e.target.value)}
           />
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
@@ -552,6 +542,11 @@ function EmailPage() {
             Send to clients
           </button>
         </div>
+        {readyToSend && !tested && !busy && (
+          <p className="nx-panel-muted" style={{ margin: 0 }}>
+            {testedText ? 'The email changed after the test. ' : ''}Send a test to unlock Send to clients.
+          </p>
+        )}
         {log && (
           <p role="status" style={{ margin: 0, fontSize: '0.92rem' }}>
             {log}

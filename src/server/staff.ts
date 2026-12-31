@@ -10,11 +10,14 @@ import {
   type DeskStaff,
   type DeskUnlockCode,
 } from '~/lib/desk'
+import { env } from '~/lib/env'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
-import { hashUnlockCode, randomDigits, readDeviceToken, signDeviceToken } from '~/server/desk-crypto'
+import { staffLoginEmail } from '~/server/account-emails'
+import { hashUnlockCode, randomDigits, randomPassword, readDeviceToken, signDeviceToken } from '~/server/desk-crypto'
 import { resolveDeskFromToken } from '~/server/desk-scope'
 import { mutateWorkspace, splitDoctorNotes } from '~/server/fd-store'
 import { resolveOwnerFromToken } from '~/server/owner-scope'
+import { sendMail } from '~/server/smtp'
 
 const tokenInput = z.object({ accessToken: z.string().min(10) })
 
@@ -92,6 +95,55 @@ export const createStaff = createServerFn({ method: 'POST' })
       throw e
     }
     return { staff }
+  })
+
+/** Emails a staff member the sign-in page, their email and a new password. Only the email shows the password. */
+export const emailStaffLogin = createServerFn({ method: 'POST' })
+  .validator(tokenInput.extend({ staffId: z.string().min(1) }))
+  .handler(async ({ data }): Promise<{ ok: true; sentTo: string } | { ok: false; error: string }> => {
+    const ctx = await resolveOwnerFromToken(data.accessToken)
+    const admin = requireAdmin()
+    const staff = (splitDoctorNotes(ctx.doctor.notes).blob.staff || []).find((s) => s.id === data.staffId)
+    if (!staff) throw new Error('Staff member not found')
+    if (!staff.active) throw new Error('Turn this staff login back on first.')
+
+    // Owners can write their own staff list, so only the login itself proves whose staff it is.
+    const { data: found } = await admin.auth.admin.getUserById(staff.user_id)
+    const login = found.user
+    if (
+      !login?.email ||
+      login.app_metadata.frontdesk_role !== 'staff' ||
+      login.app_metadata.frontdesk_doctor_id !== ctx.doctor.id
+    ) {
+      throw new Error('Staff member not found')
+    }
+    // Checked before the password changes.
+    if (!env.smtpPass()) return { ok: false, error: 'Email is not set up yet (SMTP_PASS is missing).' }
+    const { data: myTurn, error: turnError } = await admin.rpc('mail_take_turn', {
+      p_key: `staff-login:frontdesk:${login.id}`,
+      p_wait_seconds: 60,
+      p_max_per_day: 10,
+    })
+    if (turnError) throw new Error(turnError.message)
+    if (myTurn !== true) {
+      return { ok: false, error: 'Please wait a minute before sending this person another email (at most 10 a day).' }
+    }
+
+    const password = randomPassword()
+    const { error } = await admin.auth.admin.updateUserById(login.id, { password })
+    if (error) throw new Error(`The new password was not saved: ${error.message}`)
+    const sent = await sendMail({
+      from: 'accounts',
+      to: login.email,
+      ...staffLoginEmail({
+        name: staff.name,
+        practice: ctx.owner.brand_name || ctx.owner.full_name || 'your practice',
+        email: login.email,
+        password,
+      }),
+    })
+    if (sent.ok) return { ok: true, sentTo: login.email }
+    return { ok: false, error: `${sent.error} ${staff.name} has a new password now, so send it again in a minute.` }
   })
 
 export const setStaffActive = createServerFn({ method: 'POST' })
