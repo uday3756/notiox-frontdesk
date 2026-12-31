@@ -6,6 +6,7 @@ import { clearDeviceToken, getDeviceToken, setDeviceToken } from '~/lib/device'
 import { getAccessToken } from '~/lib/session'
 import {
   createStaff,
+  emailStaffLogin,
   generateUnlockCode,
   getStaffSettings,
   pairSharedDevice,
@@ -64,7 +65,17 @@ export function StaffPanel() {
       const { staff } = await createStaff({ data: { accessToken: await token(), ...form } })
       setForm(EMPTY_FORM)
       await load()
-      return `${staff.name} can now sign in to Front Desk with ${staff.email}.`
+      return `${staff.name} can now sign in to Front Desk with ${staff.email}. Press Email login to send it to them.`
+    })
+  }
+
+  function onEmailLogin(staff: { id: string; name: string; email: string }) {
+    const ok = confirm(`Email ${staff.email} a sign-in link and a new password? ${staff.name}'s old password will stop working.`)
+    if (!ok) return
+    void run(async () => {
+      const result = await emailStaffLogin({ data: { accessToken: await token(), staffId: staff.id } })
+      if (!result.ok) throw new Error(result.error)
+      return `Login sent to ${result.sentTo}. Ask ${staff.name} to check spam too.`
     })
   }
 
@@ -82,6 +93,7 @@ export function StaffPanel() {
       <h2 className="nx-panel-title">Front desk staff</h2>
       <p className="nx-panel-muted">
         Staff sign in to Front Desk only: bookings, clients and assignments. They cannot open Dashboard.
+        Email login sends them the sign-in page and a new password.
       </p>
 
       {msg ? (
@@ -101,9 +113,14 @@ export function StaffPanel() {
               </div>
               <div className="nx-staff-actions">
                 {s.active ? (
-                  <button type="button" className="nx-btn nx-btn-primary" disabled={busy} onClick={() => onGenerate(s.id)}>
-                    Generate code
-                  </button>
+                  <>
+                    <button type="button" className="nx-btn nx-btn-primary" disabled={busy} onClick={() => onEmailLogin(s)}>
+                      Email login
+                    </button>
+                    <button type="button" className="nx-btn nx-btn-ghost" disabled={busy} onClick={() => onGenerate(s.id)}>
+                      Generate code
+                    </button>
+                  </>
                 ) : null}
                 <button
                   type="button"

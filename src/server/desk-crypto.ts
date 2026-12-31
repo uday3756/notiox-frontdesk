@@ -1,4 +1,5 @@
-/** Server-only signing and hashing for shared-device unlock. */
+/** Server-only signing, hashing and secrets for staff logins and shared-device unlock. */
+import { randomInt } from 'node:crypto'
 
 function secret() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -27,6 +28,12 @@ function sameString(a: string, b: string) {
 
 export function hashUnlockCode(doctorId: string, code: string) {
   return hmac(`fd-desk-code:${doctorId}:${code}`)
+}
+
+/** A password for an email: easy to read and type, with no letters that look alike. */
+export function randomPassword() {
+  const pick = (from: string) => Array.from({ length: 5 }, () => from[randomInt(from.length)]).join('')
+  return [pick('abcdefghjkmnpqrstuvwxyz'), pick('ABCDEFGHJKLMNPQRSTUVWXYZ'), pick('23456789')].join('-')
 }
 
 export function randomDigits(length: number) {

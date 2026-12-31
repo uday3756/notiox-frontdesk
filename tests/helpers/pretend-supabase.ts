@@ -107,6 +107,17 @@ export async function startPretendSupabase(sqlFiles: string[], opts: { port?: nu
         authChanges.push(`code ${user.email}`)
         return { ...publicUser(user), action_link: '', email_otp: code, hashed_token: randomUUID(), verification_type: 'recovery', redirect_to: '' }
       }
+      if (path === '/admin/users' && method === 'POST') {
+        const email = String(body.email).toLowerCase()
+        if (await oneUser('email', email)) {
+          throw new Refused(422, { code: 422, error_code: 'email_exists', msg: 'A user with this email address has already been registered' })
+        }
+        await db.query('insert into auth.users (email, password, raw_app_meta_data, raw_user_meta_data) values ($1, $2, $3::jsonb, $4::jsonb)', [
+          email, body.password ?? null, JSON.stringify(body.app_metadata ?? {}), JSON.stringify(body.user_metadata ?? {}),
+        ])
+        authChanges.push(`create ${email}`)
+        return publicUser((await oneUser('email', email))!)
+      }
       const id = path.match(/^\/admin\/users\/([0-9a-f-]+)$/)?.[1]
       const user = id ? await oneUser('id', id) : undefined
       if (!user) throw new Refused(404, { code: 404, error_code: 'user_not_found', msg: 'User not found' })

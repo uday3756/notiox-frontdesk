@@ -42,6 +42,26 @@ export function resetCodeEmail(code: string) {
   }
 }
 
+export function staffLoginEmail(login: { name: string; practice: string; email: string; password: string }) {
+  const signIn = escapeHtml(`${env.appUrl()}/login`)
+  const forgot = escapeHtml(`${env.appUrl()}/auth/forgot`)
+  const row = (label: string, value: string, mark = '') =>
+    `<div style="margin-top:12px;font-size:12px;color:#8B93A7;">${label}</div>
+          <div${mark} style="font-size:17px;font-weight:600;color:#FFFFFF;word-break:break-all;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;">${escapeHtml(value)}</div>`
+  return {
+    subject: `Your Front Desk login for ${login.practice}`,
+    html: card({
+      eyebrow: 'Front Desk staff',
+      title: 'Your Front Desk login',
+      inner: `<p style="margin:0">Hi ${escapeHtml(login.name)}, ${escapeHtml(login.practice)} gave you a login for their Front Desk.</p>
+          <div style="margin:20px 0;background:#0B0D12;border:1px solid #3B4660;border-radius:16px;padding:8px 16px 20px;">${row('Email', login.email)}${row('Password', login.password, ' data-password')}</div>
+          <p style="margin:0 0 20px"><a href="${signIn}" style="display:inline-block;background:#3B82F6;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:999px;">Sign in to Front Desk</a></p>
+          <p style="margin:0">Please choose your own password after that: <a href="${forgot}" style="color:#6EA8FF;">set a new password</a>.</p>`,
+      footer: 'If you do not work here, you can ignore this email. Never give this password to anybody.',
+    }),
+  }
+}
+
 export function welcomeEmail(practice: string) {
   const link = escapeHtml(`${env.appUrl()}/dashboard`)
   return {

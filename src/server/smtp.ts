@@ -196,6 +196,9 @@ export function openMailbox(opts: { from: MailFrom; own?: OwnerSmtpConfig | null
         const handedOver = (content as Readable | null)?.readableDidRead === true
         const problem = explain(err, handedOver)
         console.error(`[Email] Not sent (${err.responseCode ?? err.code ?? 'unknown'}): "${mail.subject}"`)
+        if (own && problem.why === 'mailbox') {
+          problem.error += ` This is your own mailbox (${own.user}), saved in Settings. Update it there, or clear it to send through NotioX.`
+        }
         return { ok: false, ...problem }
       }
     },

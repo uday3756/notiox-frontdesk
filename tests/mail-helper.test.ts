@@ -147,6 +147,15 @@ describe('a sender name that was not created yet', () => {
 })
 
 describe("an owner's own mailbox", () => {
+  it('is named, with the way out, when it is the one that fails', async () => {
+    const own = { host: '127.0.0.1', port: 1, secure: false, user: 'coach@example.org', pass: 'x', from: '' }
+    const mine = await sendMail({ ...mail, from: 'updates', own })
+    expect(mine).toMatchObject({ ok: false, why: 'mailbox', error: expect.stringMatching(/coach@example\.org.*Settings.*clear it/) })
+    vi.stubEnv('SMTP_PORT', '1')
+    const notiox = await sendMail({ ...mail, from: 'updates' })
+    expect(notiox.ok ? '' : notiox.error).not.toMatch(/Settings/)
+  })
+
   it('is used, with its own name, when it is saved', async () => {
     const theirs = await startPretendMailServer({ user: 'coach@example.org', pass: 'abcdefgh' })
     const own = {
