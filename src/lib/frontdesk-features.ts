@@ -31,6 +31,7 @@ export const FEATURE_LABELS: Record<FrontdeskFeatureKey, string> = {
 /** Route path → feature key (nav stays visible; gate shows locked panel). */
 export const ROUTE_FEATURE: Record<string, FrontdeskFeatureKey> = {
   '/dashboard': 'dashboard',
+  '/insights': 'dashboard',
   '/clients': 'clients',
   '/tasks': 'tasks',
   '/codes': 'codes',

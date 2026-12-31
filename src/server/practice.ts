@@ -5,12 +5,14 @@ import { env, hasSupabase } from '~/lib/env'
 import {
   intakeQuestions,
   remindersOn,
+  visitMail,
+  visitPlace,
   type ClientHomeLink,
   type IntakeForm,
   type SessionNote,
 } from '~/lib/practice'
 import { isShared } from '~/lib/offering-format'
-import type { OwnerOffering, OwnerOfferingSession } from '~/lib/types'
+import type { OwnerOfferingSession } from '~/lib/types'
 import { requireFeature, resolveDeskFromToken } from '~/server/desk-scope'
 import { mutateWorkspace, splitDoctorNotes, type WorkspaceBlob } from '~/server/fd-store'
 import { loadOwnerClients, resolveOwnerFromToken } from '~/server/owner-scope'
@@ -61,12 +63,6 @@ async function doctorById(ownerId: string) {
   if (error) throw new Error(error.message)
   if (!data) throw new Error('This page is not available.')
   return data
-}
-
-function placeFor(offering: OwnerOffering | undefined, session: OwnerOfferingSession | undefined) {
-  if (session?.meeting_url) return session.meeting_url
-  if (offering?.mode === 'online') return offering.online_url || 'Online'
-  return session?.location || offering?.place || 'The practice will confirm the place.'
 }
 
 export const getPracticeSettings = createServerFn({ method: 'POST' })
@@ -220,48 +216,63 @@ export const sendIntakeForm = createServerFn({ method: 'POST' })
     return { url, mailed: true, message: 'Intake form sent.' }
   })
 
+/** Tells one person about their visit: a reminder, or the answer to their request. */
 export const sendVisitReminder = createServerFn({ method: 'POST' })
-  .validator(tokenInput.extend({ bookingId: z.string().min(1) }))
+  .validator(
+    tokenInput.extend({
+      bookingId: z.string().min(1),
+      about: z.enum(['reminder', 'confirmed', 'declined']).default('reminder'),
+      timeZone: z.string().max(64).optional(),
+      /** Do nothing when a reminder has gone already. */
+      once: z.boolean().optional(),
+    }),
+  )
   .handler(async ({ data }) => {
     const ctx = await resolveDeskFromToken(data.accessToken)
     requireFeature(ctx, 'offerings')
     const { blob } = splitDoctorNotes(ctx.doctor.notes)
-    if (!remindersOn(blob.practice)) throw new Error('Visit reminders are turned off in Settings.')
+    const isReminder = data.about === 'reminder'
+    if (isReminder && !remindersOn(blob.practice)) throw new Error('Visit reminders are turned off in Settings.')
     const booking = (blob.bookings || []).find((row) => row.id === data.bookingId)
     if (!booking) throw new Error('That booking is gone.')
-    if (bookingStatus(booking) !== 'confirmed') throw new Error('Confirm the request before sending a reminder.')
-    const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db)
-    const client = clients.find((row) => row.id === booking.client_id)
-    const email = booking.client_email || client?.email
+    const status = bookingStatus(booking)
+    if (data.about === 'declined') {
+      if (status !== 'declined') throw new Error('That request is not declined.')
+    } else if (status !== 'confirmed') throw new Error('Confirm the request before sending a reminder.')
+    if (data.once && booking.reminder_sent_at) return { ok: true as const }
+    let email = booking.client_email
+    if (!email) {
+      const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db)
+      email = clients.find((row) => row.id === booking.client_id)?.email
+    }
     if (!email) throw new Error('This person has no email for a reminder.')
     const offering = (blob.offerings || []).find((row) => row.id === booking.offering_id)
     const session = (blob.offeringSessions || []).find((row) => row.id === booking.session_id)
-    const when = booking.starts_at
-      ? new Date(booking.starts_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
-      : 'Time to be confirmed'
-    const place = placeFor(offering, session)
-    const name = practiceName(ctx.doctor)
-    const text = [
-      `${name} reminder`,
-      `Session: ${booking.offering_title}`,
-      `When: ${when}`,
-      `Where: ${place}`,
-    ].join('\n')
+    const { subject, lines } = visitMail(data.about, {
+      brand: practiceName(ctx.doctor),
+      offering: booking.offering_title,
+      startsAt: booking.starts_at,
+      place: visitPlace(offering, session),
+      timeZone: data.timeZone || ctx.doctor.timezone || undefined,
+    })
     const sent = await sendMail({
       from: 'help',
       to: email,
-      subject: `Reminder from ${name}`,
-      text,
-      html: `<p>${escapeHtml(name)} reminder</p><p>${escapeHtml(booking.offering_title)}</p><p>When: ${escapeHtml(when)}</p><p>Where: ${escapeHtml(place)}</p>`,
+      subject,
+      text: lines.join('\n'),
+      html: lines.map((line) => `<p>${escapeHtml(line)}</p>`).join(''),
+      replyTo: ctx.doctor.email,
       own: blob.smtp,
     })
-    if (!sent.ok) throw new Error(`The reminder was not sent. ${sent.error}`)
-    await mutateWorkspace(ctx.doctor.id, (current) => {
-      const row = (current.bookings || []).find((item) => item.id === booking.id)
-      if (!row) return { result: null, changed: false }
-      row.reminder_sent_at = new Date().toISOString()
-      return { result: null, changed: true }
-    })
+    if (!sent.ok) throw new Error(`The ${isReminder ? 'reminder' : 'email'} was not sent. ${sent.error}`)
+    if (isReminder) {
+      await mutateWorkspace(ctx.doctor.id, (current) => {
+        const row = (current.bookings || []).find((item) => item.id === booking.id)
+        if (!row) return { result: null, changed: false }
+        row.reminder_sent_at = new Date().toISOString()
+        return { result: null, changed: true }
+      })
+    }
     return { ok: true as const }
   })
 
@@ -273,7 +284,7 @@ function publicBookingView(blob: WorkspaceBlob, booking: Booking) {
     offering: booking.offering_title,
     plan: booking.plan_name,
     starts_at: booking.starts_at,
-    place: bookingStatus(booking) === 'confirmed' ? placeFor(offering, session) : null,
+    place: bookingStatus(booking) === 'confirmed' ? visitPlace(offering, session) : null,
     amount: booking.amount,
     currency: booking.currency,
     payment_state: booking.payment_state,

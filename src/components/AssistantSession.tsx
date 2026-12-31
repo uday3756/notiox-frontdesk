@@ -29,7 +29,8 @@ import { uploadMedia, type UploadProgress } from '~/lib/media-upload'
 import { binTitle, putPartBack, removedSiteParts } from '~/lib/bin'
 import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { EMAIL_DRAFT_EVENT, EMAIL_TEMPLATE_STORAGE_KEY } from '~/lib/email-html'
-import { hasOfferingDraft, offeringDraftKey, saveOfferingDraft } from '~/lib/offering-draft'
+import { ideaDraftKey, loadOfferingDraft, saveOfferingDraft, type KeptIdea } from '~/lib/offering-draft'
+import { fullIdea, ideaToSave } from '~/lib/offering-idea'
 import { getAccessToken } from '~/lib/session'
 import { siteFingerprint, type SiteConfig } from '~/lib/site-config'
 import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
@@ -422,8 +423,14 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
           const accessToken = (await getAccessToken()) || undefined
           const live = SITE_ACTIONS.has(action.kind) ? liveSiteDraft() : null
           const from = action.kind === 'place-media' ? card.placed : undefined
+          const asked =
+            action.kind === 'share-offering'
+              ? { ...action, to: action.to! }
+              : action.kind === 'create-offering'
+                ? { ...action, offering: ideaToSave(action.offering) }
+                : action
           const result = await runAssistantAction({
-            data: { accessToken, action: action.kind === 'share-offering' ? { ...action, to: action.to! } : action, ...(live ? { site: live } : {}), ...(from ? { from } : {}) },
+            data: { accessToken, action: asked, ...(live ? { site: live } : {}), ...(from ? { from } : {}) },
           })
           if (keyRef.current !== account) return
           if (result.site) {
@@ -562,25 +569,14 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
   const editFirst = useCallback(
     (card: ActionCard) => {
       if (card.action.kind !== 'create-offering' || running.current.has(card.id)) return
-      const draftKey = offeringDraftKey(userId, null)
-      if (hasOfferingDraft(draftKey)) {
-        updateCard(card.id, { note: 'You already have an unfinished offering in the form. Finish it or start over there first.' })
+      const draftKey = ideaDraftKey(userId)
+      if (loadOfferingDraft<KeptIdea>(draftKey, '')?.idea) {
+        updateCard(card.id, { note: 'You are already checking an offering on the Offerings page. Save or discard that one first.' })
         return
       }
-      const { offering } = card.action
-      saveOfferingDraft(draftKey, '', {
-        title: offering.title,
-        description: offering.description ?? '',
-        kind: offering.kind ?? 'class',
-        oneToOne: offering.isOneToOne ?? false,
-        mode: offering.mode ?? 'onsite',
-        place: offering.place ?? '',
-        onlineUrl: offering.onlineUrl ?? '',
-        ...(offering.imageUrl ? { imageUrl: offering.imageUrl } : {}),
-        step: 'Title',
-        byAssistant: true,
-      })
-      updateCard(card.id, { status: 'opened', note: 'Opened in the form. Save it there when it is right. It stays a draft until you say who can see it.' })
+      const { offering, guessed = [] } = card.action
+      saveOfferingDraft<KeptIdea>(draftKey, '', { id: crypto.randomUUID(), words: '', idea: fullIdea(offering), guessed, note: '' })
+      updateCard(card.id, { status: 'opened', note: 'Opened in Offerings. Save it there when it is right. It stays a draft until you say who can see it.' })
       void navigate({ to: '/offerings', search: { do: 'create-offering' } })
     },
     [navigate, updateCard, userId],

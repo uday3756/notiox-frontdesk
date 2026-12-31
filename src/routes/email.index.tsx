@@ -2,13 +2,14 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOwnerQuery } from '~/components/useOwnerQuery'
 import { describeCounts, showTimes } from '~/lib/campaign-progress'
+import { sendWholeCampaign } from '~/lib/campaign-send'
 import { EMAIL_DRAFT_EVENT, EMAIL_TEMPLATE_STORAGE_KEY, fillName, wrapCampaignHtml } from '~/lib/email-html'
 import { productUpdate } from '~/lib/email-starters'
 import { isShared } from '~/lib/offering-format'
 import { getAccessToken } from '~/lib/session'
 import { listOfferings } from '~/server/catalog'
 import { getBootstrap, listClients } from '~/server/data'
-import { listCampaigns, sendCampaignBatch, startCampaign, testSendCampaign } from '~/server/email'
+import { listCampaigns, startCampaign, testSendCampaign } from '~/server/email'
 import { generateEmailTemplate } from '~/server/email-ai'
 
 export const Route = createFileRoute('/email/')({
@@ -221,31 +222,11 @@ function EmailPage() {
   /** Sends a few people at a time until everybody is done or the server says stop. */
   async function carryOn(id: string) {
     setBusy(true)
-    let waits = 0
     try {
-      for (;;) {
-        const accessToken = await getAccessToken()
-        if (!accessToken) throw new Error('Sign in required')
-        const result = await sendCampaignBatch({ data: { accessToken, campaignId: id } })
-        const progress = describeCounts(result.counts)
-        if (result.state === 'done') {
-          setLog(`Finished: ${progress}.`)
-          return
-        }
-        if (result.state === 'paused') {
-          setLog(`Stopped: ${progress}. ${showTimes(result.reason || '')}`)
-          return
-        }
-        if (result.state === 'busy') {
-          waits += 1
-          if (waits > 5) {
-            setLog(`${progress}. Another window is still sending. Check again in 5 minutes.`)
-            return
-          }
-          await new Promise((done) => setTimeout(done, 3000))
-        }
-        setLog(`Sending: ${progress}. Keep this page open.`)
-      }
+      const { state, progress, reason } = await sendWholeCampaign(id, (sofar) => setLog(`Sending: ${sofar}. Keep this page open.`))
+      if (state === 'done') setLog(`Finished: ${progress}.`)
+      else if (state === 'paused') setLog(`Stopped: ${progress}. ${reason}`)
+      else setLog(`${progress}. Another window is still sending. Check again in 5 minutes.`)
     } catch (err) {
       setLog(
         `${err instanceof Error ? err.message : 'Sending stopped'}. Press Carry on to continue: nobody gets it twice.`,

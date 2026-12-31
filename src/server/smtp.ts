@@ -16,6 +16,8 @@ export type Mail = {
   subject: string
   html: string
   text?: string
+  /** Where an answer goes, when the mailbox is the shared one. An owner's own mailbox gets it anyway. */
+  replyTo?: string
   /** The same key gives the same message id, so mail apps can fold a repeat. */
   key?: string
   /** Where "stop these emails" goes. Also gives mail apps their own opt-out button. */
@@ -158,6 +160,7 @@ export function openMailbox(opts: { from: MailFrom; own?: OwnerSmtpConfig | null
     const info = await transport.sendMail({
       from,
       to: mail.to,
+      replyTo: own ? undefined : mail.replyTo,
       subject: mail.subject.replace(/\s+/g, ' ').trim(),
       html: mail.html,
       text: mail.text,

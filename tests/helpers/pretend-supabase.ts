@@ -41,6 +41,7 @@ type User = {
   password: string | null
   recovery_code: string | null
   created_at: string
+  last_sign_in_at: string | null
 }
 
 const publicUser = (user: User) => ({
@@ -51,6 +52,7 @@ const publicUser = (user: User) => ({
   app_metadata: user.raw_app_meta_data ?? {},
   user_metadata: user.raw_user_meta_data ?? {},
   created_at: user.created_at,
+  last_sign_in_at: user.last_sign_in_at,
 })
 
 export async function startPretendSupabase(sqlFiles: string[], opts: { port?: number } = {}) {

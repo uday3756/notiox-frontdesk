@@ -236,13 +236,18 @@ export const confirmBookingPayment = createServerFn({ method: 'POST' })
   })
 
 export const decideBookingRequest = createServerFn({ method: 'POST' })
-  .validator(tokenInput.extend({ bookingId: z.string().min(1), decision: z.enum(['confirm', 'decline']) }))
+  .validator(tokenInput.extend({ bookingId: z.string().min(1), decision: z.enum(['confirm', 'decline', 'undo']) }))
   .handler(async ({ data }) => {
     const ctx = await deskForBookings(data.accessToken)
     const clients = await loadOwnerClients(ctx.doctor.id, data.accessToken, ctx.db)
     const booking = await mutateWorkspace<Booking>(ctx.doctor.id, (blob) => {
       const row = (blob.bookings || []).find((item) => item.id === data.bookingId)
       if (!row) throw new Error('That booking is gone.')
+      if (data.decision === 'undo') {
+        if (!row.reference.startsWith('RQ-')) throw new Error('That was not a request.')
+        row.status = 'requested'
+        return { result: row, changed: true }
+      }
       if (bookingStatus(row) !== 'requested') throw new Error('That request was already handled.')
       if (data.decision === 'decline') {
         row.status = 'declined'

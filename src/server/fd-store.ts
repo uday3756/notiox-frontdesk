@@ -1,3 +1,4 @@
+import { MAX_GALLERY } from '~/lib/offering-format'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type {
   AssignmentStatus,
@@ -21,10 +22,10 @@ import type { BinEntry } from '~/lib/bin'
 import type { Booking, DeskSettings, DeskStaff } from '~/lib/desk'
 import type { ClientHomeLink, IntakeForm, PracticeSettings, SessionNote } from '~/lib/practice'
 import type { SetAsideOffering } from '~/lib/site-config'
+import type { TodayQuiet } from '~/lib/today'
 import { getSupabaseAdmin } from '~/lib/supabase.server'
 
 const MARKER = '__nxfd__'
-export const MAX_GALLERY = 5
 
 export type WorkspaceBlob = {
   topics: OwnerTopic[]
@@ -55,6 +56,8 @@ export type WorkspaceBlob = {
   bin?: BinEntry[]
   /** Website settings of offerings that are not on the website now, for when they return. */
   siteOfferings?: SetAsideOffering[]
+  /** What stays off the Today board for a while, because it was just done or put off. */
+  todayQuiet?: TodayQuiet
   /** Changes on every write; `mutateWorkspace` compares it to detect races. */
   fdRev?: string
   bio?: string
@@ -87,6 +90,7 @@ function emptyBlob(): Blob {
     practice: null,
     bin: [],
     siteOfferings: [],
+    todayQuiet: {},
     bio: '',
   }
 }
@@ -265,6 +269,7 @@ export async function loadWorkspace(
       practice: notesBlob.practice ?? null,
       bin: notesBlob.bin || [],
       siteOfferings: notesBlob.siteOfferings || [],
+      todayQuiet: notesBlob.todayQuiet || {},
       fdRev: notesBlob.fdRev,
     },
   }
@@ -333,8 +338,8 @@ export async function saveNotesBlob(
   blob: Blob,
 ) {
   await mutateWorkspace(doctorId, (current) => {
-    const { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice, bin, siteOfferings } = current
-    Object.assign(current, blob, { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice, bin, siteOfferings })
+    const { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice, bin, siteOfferings, todayQuiet } = current
+    Object.assign(current, blob, { staff, desk, bookings, sessionNotes, intakeForms, clientHomes, practice, bin, siteOfferings, todayQuiet })
     return { result: undefined, changed: true, bio }
   })
 }

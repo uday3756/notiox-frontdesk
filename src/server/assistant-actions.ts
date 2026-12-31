@@ -10,7 +10,6 @@ import {
   splitSiteNotes,
   type AssistantAction,
   type AssistantLink,
-  type OfferingFields,
   type SiteEdits,
 } from '~/lib/assistant-actions'
 import { binView, type BinEntry } from '~/lib/bin'
@@ -18,7 +17,8 @@ import { ASSISTANT_OWNER_ONLY, canUseAssistant } from '~/lib/desk'
 import { normalizeFrontdeskFeatures } from '~/lib/frontdesk-features'
 import { choosePlace, mediaPlaces, placeOnSite, takeOffSite, type Placed } from '~/lib/media-places'
 import type { UploadedMedia } from '~/lib/media-files'
-import { isHttpUrl, VISIBILITIES, visibilityNote } from '~/lib/offering-format'
+import { VISIBILITIES, visibilityNote } from '~/lib/offering-format'
+import { readIdea } from '~/lib/offering-idea'
 import { applySiteAssistantEdits } from '~/lib/site-assistant'
 import { SITE_COLOR_KEYS, siteFingerprint, type SiteConfig } from '~/lib/site-config'
 import type { OwnerClient, OwnerOffering } from '~/lib/types'
@@ -26,6 +26,7 @@ import { loadAssistantSite, saveAssistantDraft } from '~/server/assistant-site'
 import { restoreFromBin, type Binned } from '~/server/bin-restore'
 import { requireFeature, resolveDeskFromToken, type DeskContext } from '~/server/desk-scope'
 import { loadWorkspace, type WorkspaceBlob } from '~/server/fd-store'
+import { offeringInput } from '~/server/offering-input'
 import { deleteToBin, setOwnerOfferingVisibility, writeOwnerOffering } from '~/server/offering-write'
 import { isOwnUpload } from '~/server/media-bucket'
 
@@ -34,6 +35,9 @@ const MAX_CARDS = 5
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
 }
+
+/** The owner's words so far, and today where they are. */
+type Said = { words: string; today: string }
 
 const text = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
@@ -57,29 +61,10 @@ function removalAction(offering: OwnerOffering, blob: WorkspaceBlob): AssistantA
   }
 }
 
-function createAction(raw: unknown, offerings: OwnerOffering[], problems: string[], cover?: string): AssistantAction | null {
-  const value = record(raw)
-  const title = text(value.title, 120)
-  if (!title) return null
-  const kind = (['class', 'session', 'meeting', 'program', 'other'] as const).find((k) => k === value.kind)
-  const mode = value.mode === 'online' ? 'online' : 'onsite'
-  const onlineUrl = text(value.onlineUrl, 500)
-  if (mode === 'online' && !isHttpUrl(onlineUrl)) {
-    problems.push('I need the online link before I can prepare that offering. Send me the link.')
-    return null
-  }
-  const place = text(value.place, 200) || offerings.find((o) => o.mode === 'onsite' && o.place)?.place || undefined
-  const offering: OfferingFields = {
-    title,
-    description: text(value.description, 2000) || undefined,
-    kind,
-    isOneToOne: typeof value.isOneToOne === 'boolean' ? value.isOneToOne : undefined,
-    mode,
-    place: mode === 'onsite' ? place : undefined,
-    onlineUrl: mode === 'online' ? onlineUrl : undefined,
-    ...(cover ? { imageUrl: cover } : {}),
-  }
-  return { kind: 'create-offering', id: crypto.randomUUID(), offering }
+function createAction(raw: unknown, said: Said, blob: WorkspaceBlob, cover?: string): AssistantAction | null {
+  const read = readIdea(raw, { ...said, offerings: blob.offerings || [], plans: blob.plans || [] })
+  if (!read) return null
+  return { kind: 'create-offering', id: crypto.randomUUID(), offering: { ...read.idea, imageUrl: cover ?? '' }, guessed: read.guessed }
 }
 
 /** Who can see an offering, for each one asked about. `skip` is the one being created in the same reply. */
@@ -166,6 +151,7 @@ export function proposeActions(input: {
   blob: WorkspaceBlob
   clients: OwnerClient[]
   createOffering: unknown
+  said: Said
   shareOffering: unknown
   /** Offerings the owner named themselves, used when the model leaves them out. */
   namedForRemoval: OwnerOffering[]
@@ -207,7 +193,7 @@ export function proposeActions(input: {
     for (const o of removals.values()) actions.push(removalAction(o, input.blob))
     const cover = files.find((f) => f.type === 'image')
     // Asked to bring one back, a model may also offer to make it again.
-    const create = createAction(back.size ? null : input.createOffering, offerings, problems, cover?.url)
+    const create = createAction(back.size ? null : input.createOffering, input.said, input.blob, cover?.url)
     actions.push(create)
     actions.push(...shareActions(input.shareOffering, offerings, problems, create?.kind === 'create-offering' ? create.offering.title : undefined))
     if (create && cover) files = files.filter((f) => f !== cover)
@@ -279,16 +265,8 @@ const runInput = z.object({
     z.object({
       kind: z.literal('create-offering'),
       id: z.uuid(),
-      offering: z.object({
-        title: short(120).min(1),
-        description: short(2000).optional(),
-        kind: z.enum(['class', 'session', 'meeting', 'program', 'other']).optional(),
-        isOneToOne: z.boolean().optional(),
-        mode: z.enum(['onsite', 'online']).optional(),
-        place: short(200).optional(),
-        onlineUrl: short(500).optional(),
-        imageUrl: short(1000).optional(),
-      }),
+      /** As ideaToSave writes it, in the owner's browser. */
+      offering: offeringInput,
     }),
     z.object({
       kind: z.literal('share-offering'),

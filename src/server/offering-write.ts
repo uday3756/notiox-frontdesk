@@ -1,3 +1,4 @@
+import type { z } from 'zod'
 import { removalImpact } from '~/lib/assistant-actions'
 import { binTitle } from '~/lib/bin'
 import type { DoctorRow } from '~/lib/doctor-owner'
@@ -6,26 +7,14 @@ import { isHttpUrl, isPublic } from '~/lib/offering-format'
 import { offeringShareUrl } from '~/lib/offerings'
 import type { OfferingVisibility, OwnerOffering } from '~/lib/types'
 import { moveToBin } from '~/server/bin-store'
-import { loadWorkspace, mutateWorkspace, saveWorkspacePatch } from '~/server/fd-store'
+import { loadWorkspace, mutateWorkspace, saveWorkspacePatch, type WorkspaceBlob } from '~/server/fd-store'
+import type { offeringInput } from '~/server/offering-input'
 import { createOwnerSupabase, resolveOwnerFromToken } from '~/server/owner-scope'
 
-export type OfferingWrite = {
+export type OfferingWrite = z.infer<typeof offeringInput> & {
   id?: string
   /** Id for a new offering. Sending the same one twice creates one offering. */
   newId?: string
-  title: string
-  description?: string
-  kind?: 'class' | 'session' | 'meeting' | 'program' | 'other'
-  imageUrl?: string
-  galleryUrls?: string[]
-  isOneToOne?: boolean
-  mode?: 'onsite' | 'online'
-  place?: string
-  onlineUrl?: string
-  offeringCode?: string
-  startsOn?: string
-  endsOn?: string
-  term?: 'monthly' | 'fixed' | ''
   /** A new offering is public unless this says otherwise. */
   visibility?: OfferingVisibility
 }
@@ -35,29 +24,30 @@ export async function writeOwnerOffering(
   accessToken: string,
   data: OfferingWrite,
 ): Promise<{ offering: OwnerOffering; url: string }> {
-  const imageUrl = data.imageUrl?.trim()
-  if (imageUrl && !isHttpUrl(imageUrl)) throw new Error('Image must be an http(s) URL')
-  const galleryUrls = data.galleryUrls?.map((u) => u.trim()).filter(Boolean)
-  if (galleryUrls?.some((u) => !isHttpUrl(u))) throw new Error('Images must be http(s) URLs')
-  const ctx = await resolveOwnerFromToken(accessToken)
-  const db = createOwnerSupabase(accessToken)
-  const { blob } = await loadWorkspace(db, ctx.doctor.id, ctx.doctor.notes)
+  const { doctor } = await resolveOwnerFromToken(accessToken)
+  const offering = await mutateWorkspace(doctor.id, (blob) => {
+    const already = data.newId ? (blob.offerings || []).find((o) => o.id === data.newId) : undefined
+    return already ? { result: already, changed: false } : { result: putOffering(blob, doctor.id, data), changed: true }
+  })
+  return { offering, url: offeringShareUrl(doctor.id, offering.id) }
+}
+
+function putOffering(blob: WorkspaceBlob, ownerId: string, data: OfferingWrite): OwnerOffering {
   const offerings = [...(blob.offerings || [])]
   const now = new Date().toISOString()
   const idx = data.id ? offerings.findIndex((o) => o.id === data.id) : -1
   if (data.id && idx < 0) throw new Error('Offering not found')
   const prior = idx >= 0 ? offerings[idx]! : null
-  const already = data.newId ? offerings.find((o) => o.id === data.newId) : undefined
-  if (already) return { offering: already, url: offeringShareUrl(ctx.doctor.id, already.id) }
 
   const pick = (input: string | undefined, current: string | null | undefined) =>
     input === undefined ? (current ?? null) : input.trim() || null
-  const mode = data.mode ?? prior?.mode ?? 'onsite'
-  const onlineUrl = pick(data.onlineUrl, prior?.online_url)
-  if (mode === 'online' && (!onlineUrl || !isHttpUrl(onlineUrl))) {
-    throw new Error('Online offerings need a valid online URL (http or https)')
+  const link = (input: string | undefined, current: string | null | undefined, problem: string) => {
+    const url = pick(input, current)
+    if (url && !isHttpUrl(url)) throw new Error(problem)
+    return url
   }
-  if (onlineUrl && !isHttpUrl(onlineUrl)) throw new Error('Online URL must be an http(s) URL')
+  const galleryUrls = data.galleryUrls?.map((u) => u.trim()).filter(Boolean)
+  if (galleryUrls?.some((u) => !isHttpUrl(u))) throw new Error('Images must be http(s) URLs')
 
   const offeringCode = pick(data.offeringCode, prior?.offering_code)
   if (
@@ -71,35 +61,68 @@ export async function writeOwnerOffering(
   const startsOn = pick(data.startsOn, prior?.starts_on)
   const endsOn = pick(data.endsOn, prior?.ends_on)
   if (startsOn && endsOn && endsOn < startsOn) throw new Error('End date must be on or after the start date')
-  const term = data.term === undefined ? (prior?.term ?? null) : data.term || null
 
   const fields = {
     title: data.title.trim(),
     description: data.description?.trim() || null,
     kind: data.kind || prior?.kind || 'class',
-    image_url: pick(data.imageUrl, prior?.image_url),
+    image_url: link(data.imageUrl, prior?.image_url, 'Image must be an http(s) URL'),
     gallery_urls: galleryUrls ?? prior?.gallery_urls ?? [],
     is_one_to_one: data.isOneToOne ?? prior?.is_one_to_one ?? false,
-    mode,
+    mode: data.mode ?? prior?.mode ?? 'onsite',
     place: pick(data.place, prior?.place),
-    online_url: onlineUrl,
+    // May be added later: until then people see “Online”.
+    online_url: link(data.onlineUrl, prior?.online_url, 'The online link has to start with http:// or https://'),
     offering_code: offeringCode,
     starts_on: startsOn,
     ends_on: endsOn,
-    term,
+    term: data.term === undefined ? (prior?.term ?? null) : data.term || null,
     visibility: data.visibility ?? prior?.visibility ?? 'public',
     updated_at: now,
   }
-  let offering: OwnerOffering
   if (prior) {
-    offering = { ...prior, ...fields }
-    offerings[idx] = offering
-  } else {
-    offering = { id: data.newId || crypto.randomUUID(), owner_id: ctx.doctor.id, ...fields, created_at: now }
-    offerings.unshift(offering)
+    const changed = { ...prior, ...fields }
+    blob.offerings = offerings.map((o) => (o === prior ? changed : o))
+    return changed
   }
-  await saveWorkspacePatch(db, ctx.doctor.id, ctx.doctor.notes, { offerings })
-  return { offering, url: offeringShareUrl(ctx.doctor.id, offering.id) }
+
+  const offering: OwnerOffering = { id: data.newId || crypto.randomUUID(), owner_id: ownerId, ...fields, created_at: now }
+  blob.offerings = [offering, ...offerings]
+
+  const plans = blob.plans || []
+  const planIds = new Set((data.planIds ?? []).filter((id) => plans.some((p) => p.id === id)))
+  if (data.newPlan) {
+    const { name, price } = data.newPlan
+    const same = plans.find((p) => p.name === name && p.price.amount === price.amount && p.price.currency === price.currency)
+    const plan = same ?? { id: crypto.randomUUID(), owner_id: ownerId, name, price, created_at: now, updated_at: now }
+    if (!same) blob.plans = [...plans, plan]
+    planIds.add(plan.id)
+  }
+  if (planIds.size) {
+    blob.offeringPlanLinks = [
+      ...(blob.offeringPlanLinks || []),
+      ...[...planIds].map((planId) => ({ offering_id: offering.id, plan_id: planId, created_at: now })),
+    ]
+  }
+  if (data.sessions?.length) {
+    const only = data.sessions.length === 1
+    blob.offeringSessions = [
+      ...(blob.offeringSessions || []),
+      ...data.sessions.map(({ startsAt, endsAt }, i) => ({
+        id: crypto.randomUUID(),
+        offering_id: offering.id,
+        section_id: null,
+        title: only ? offering.title : `Session ${i + 1}`,
+        starts_at: startsAt,
+        ends_at: endsAt,
+        location: null,
+        meeting_url: null,
+        google_event_id: null,
+        created_at: now,
+      })),
+    ]
+  }
+  return offering
 }
 
 /** Changes only who can see an offering. `before` is what it was, for telling the owner what is left to do. */

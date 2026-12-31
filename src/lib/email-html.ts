@@ -66,10 +66,22 @@ export function mediaBlocksHtml(media: EmailMedia): string {
   return parts.join('\n')
 }
 
-/** Put a person's name where the text says {{name}}, or "there" when we don't know it. */
-export function fillName(text: string, name: string | null | undefined, as: 'plain' | 'html' = 'plain') {
+/**
+ * Put a person's name where the text says {{name}}, or "there" when we don't know it. `fields` are
+ * other things only this person should read, such as {{work}}.
+ */
+export function fillName(
+  text: string,
+  name: string | null | undefined,
+  as: 'plain' | 'html' = 'plain',
+  fields: Record<string, string> = {},
+) {
   const shown = (name || '').replace(/\s+/g, ' ').trim() || 'there'
-  return text.replace(/\{\{\s*name\s*\}\}/gi, () => (as === 'html' ? escapeHtml(shown) : shown))
+  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, key: string) => {
+    const value = key.toLowerCase() === 'name' ? shown : Object.hasOwn(fields, key) ? fields[key]! : null
+    if (value === null) return all
+    return as === 'html' ? escapeHtml(value).replace(/\n/g, '<br>') : value
+  })
 }
 
 export function wrapCampaignHtml(opts: {

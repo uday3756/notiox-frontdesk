@@ -17,7 +17,7 @@ type Action = {
 const ACTIONS: Action[] = [
   {
     label: 'New offering',
-    hint: 'Images, title, price, plans',
+    hint: 'Say it in one sentence',
     tone: 'teal',
     feature: 'offerings',
     to: '/offerings',

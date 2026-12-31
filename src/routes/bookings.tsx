@@ -290,7 +290,7 @@ function BookingsPage() {
                             disabled={busyId === b.id || !remindersEnabled}
                             onClick={() =>
                               run(b.id, async (accessToken) => {
-                                await sendVisitReminder({ data: { accessToken, bookingId: b.id } })
+                                await sendVisitReminder({ data: { accessToken, bookingId: b.id, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } })
                                 setMsg(b.reminder_sent_at ? 'Reminder sent again.' : 'Reminder sent.')
                               })
                             }

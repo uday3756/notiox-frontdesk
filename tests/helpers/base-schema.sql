@@ -18,6 +18,7 @@ create table auth.users (
   email_confirmed_at timestamptz default now(),
   confirmed_at timestamptz default now(),
   created_at timestamptz default now(),
+  last_sign_in_at timestamptz,
   -- Only the stand-in uses these two; the real ones are hashed.
   password text,
   recovery_code text
