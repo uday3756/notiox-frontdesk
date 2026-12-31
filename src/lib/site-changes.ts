@@ -153,6 +153,13 @@ export function changeWords(before: SiteConfig, after: SiteConfig): string {
   return all.length === 1 ? all[0]!.text : `${all[0]!.text}, and ${all.length - 1} more`
 }
 
+/** What the AI left for the owner to fill in, written as [something]. */
+function gaps(value: unknown, key = ''): string[] {
+  if (typeof value === 'string') return /^(id|url|href|pageSlug|offeringId)$/.test(key) ? [] : (value.match(/\[[^\][\n]*\p{L}[^\][\n]*\]/gu) ?? [])
+  if (!value || typeof value !== 'object') return []
+  return Object.entries(value).flatMap(([k, v]) => gaps(v, Array.isArray(value) ? key : k))
+}
+
 /** Things worth a look before the site goes live. None of them stops it. */
 export function siteWarnings(site: SiteConfig): SiteChange[] {
   const out: SiteChange[] = []
@@ -176,6 +183,11 @@ export function siteWarnings(site: SiteConfig): SiteChange[] {
       const where = `in ${quoted(sectionName(section))} on ${page.title}`
       if (section.type === 'hero' && !section.title.trim()) out.push({ text: `The headline ${where} is empty. It will say “Welcome”.`, at })
       if ((section.type === 'cta' || section.type === 'imageText') && !section.heading.trim()) out.push({ text: `The heading ${where} is empty.`, at })
+      const [gap, ...others] = gaps({ ...section, label: undefined })
+      if (gap) {
+        const short = gap.length > 42 ? `${gap.slice(0, 40).trimEnd()}…]` : gap
+        out.push({ text: `${quoted(sectionName(section))} on ${page.title} still has a gap to fill: ${short}${others.length ? `, and ${others.length} more` : ''}.`, at })
+      }
       if ('primaryButton' in section) button(section.primaryButton, where, at)
       if ('secondaryButton' in section) button(section.secondaryButton, where, at)
       if (section.type === 'columns') section.columns.forEach((c) => button(c.button, where, { ...at, part: c.id }))

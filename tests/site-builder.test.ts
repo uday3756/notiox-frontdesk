@@ -159,6 +159,13 @@ describe('worth a look before it goes live', () => {
     ])
     expect(siteWarnings(setHidden(site, 'home', 'hero-1', true))).toEqual([])
   })
+
+  it('finds what the AI left to fill in', () => {
+    const made = { id: 'c', type: 'columns', heading: 'Why us', columns: [{ id: 'c1', heading: '[Reason one]', media: { type: 'image', url: 'https://x.test/[a].jpg' } }, { id: 'c2', heading: 'Open 7 days [2]', body: '[One or two short sentences on why people choose you.]' }] } as never
+    const site = insertSection(start(), 'home', made, 1)
+    expect(siteWarnings(site).map((w) => w.text)).toEqual(['“Columns” on Home still has a gap to fill: [Reason one], and 1 more.'])
+    expect(siteWarnings(setHidden(site, 'home', 'c', true))).toEqual([])
+  })
 })
 
 describe('edits', () => {
