@@ -117,6 +117,8 @@ export const env = {
     (
       envSoft('NOTIO_TEAMS_URL') || 'https://notio-teams.vercel.app'
     ).replace(/\/+$/, ''),
+  /** Server only. What the storefront host asks for before it saves or publishes a website. */
+  notioTeamsKey: () => read('NOTIO_TEAMS_KEY')?.trim() || undefined,
 }
 
 /** Keys required for authenticated owner data (anon + URL). Service role is optional server-only. */

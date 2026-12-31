@@ -46,20 +46,36 @@ export function publicUrl(ownerSlug: string, pageSlug?: string) {
   return pageSlug ? `${base}/${encodeURIComponent(pageSlug)}` : base
 }
 
+/** Why the host would not take a save, for whoever looks after the keys. */
+const LOCKED: Record<string, string> = {
+  none: 'Front Desk has no key for it',
+  wrong: 'the two keys are not the same',
+  'not-set': 'it has no key of its own yet',
+}
+
+function lockedMessage(reason: string | undefined) {
+  const why = LOCKED[reason ?? ''] ?? 'it asked for a key'
+  console.error(`[notio-teams] refused to save: ${why}. Check NOTIO_TEAMS_KEY in both Vercel projects.`)
+  return `The website service did not accept Front Desk, so your website was not changed. Please tell the NotioX team: ${why}.`
+}
+
 async function request<T>(
   path: string,
-  init?: { method?: string; body?: unknown },
+  init?: { method: 'PUT' | 'POST'; body: unknown },
 ): Promise<NotioTeamsResult<T>> {
+  const key = env.notioTeamsKey()
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   try {
     const res = await fetch(`${baseUrl()}${path}`, {
       method: init?.method || 'GET',
-      headers: init?.body === undefined ? { Accept: 'application/json' } : {
+      headers: {
         Accept: 'application/json',
-        'Content-Type': 'application/json',
+        ...(init ? { 'Content-Type': 'application/json' } : {}),
+        // Only for changes. Reading needs no key, so it is not sent around for that.
+        ...(init && key ? { Authorization: `Bearer ${key}` } : {}),
       },
-      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+      body: init ? JSON.stringify(init.body) : undefined,
       signal: controller.signal,
       cache: 'no-store',
     })
@@ -71,7 +87,8 @@ async function request<T>(
       parsed = null
     }
     if (!res.ok) {
-      const body = (parsed || {}) as { error?: string; detail?: unknown }
+      const body = (parsed || {}) as { error?: string; detail?: unknown; code?: string; reason?: string }
+      if (body.code === 'locked') return { ok: false, status: res.status, error: lockedMessage(body.reason) }
       return {
         ok: false,
         status: res.status,
