@@ -128,6 +128,8 @@ export interface OwnerStorefrontLink {
   gaMeasurementId?: string
   /** The ID that was live at the last publish. */
   publishedGaMeasurementId?: string
+  /** When the website draft was last saved. Tells whether unsaved changes kept in a browser still fit it. */
+  draftSavedAt?: string
 }
 
 /** Resolved domain state handed to the builder's Site Settings panel. */

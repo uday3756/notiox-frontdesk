@@ -65,7 +65,7 @@ export function binTitle(item: BinItem): string {
   if (item.kind === 'session') return item.session.title
   if (item.kind === 'site-page') return item.page.title
   const heading = 'heading' in item.section ? item.section.heading?.trim() : ''
-  return heading || SECTION_LABELS[item.section.type]
+  return item.section.label?.trim() || heading || SECTION_LABELS[item.section.type]
 }
 
 function binDetail(item: BinItem): string {

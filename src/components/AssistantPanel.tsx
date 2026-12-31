@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AssistantCard, AssistantLinkButton, FileThumb } from '~/components/AssistantCard'
 import { MAX_FILES, useAssistantSession, type ChatTurn } from '~/components/AssistantSession'
 import { IconButton, SpeakButton, VoiceBar } from '~/components/VoiceControls'
@@ -34,7 +35,7 @@ function copyText(turn: ChatTurn) {
 /** The one assistant, opened from Ask. Beside the page on wide screens, over it on small ones. */
 export function AssistantPanel({ screen, screenLabel }: { screen?: string; screenLabel: string }) {
   const session = useAssistantSession()
-  const { panelOpen, setPanelOpen, turns, busy, steps, historyOpen } = session
+  const { panelOpen, setPanelOpen, dock, turns, busy, steps, historyOpen } = session
   const panel = useRef<HTMLElement>(null)
   const log = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -97,10 +98,10 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
   const unanswered = !busy && !session.error && last?.role === 'user'
   const waiting = last?.cards?.some((c) => c.status !== 'done' && c.status !== 'declined' && c.status !== 'opened')
 
-  return (
+  const drawn = (
     <section
       ref={panel}
-      className="nx-ai-panel"
+      className={dock ? 'nx-ai-panel nx-ai-docked' : 'nx-ai-panel'}
       aria-label="AI assistant"
       tabIndex={-1}
       data-over={over || undefined}
@@ -355,4 +356,5 @@ export function AssistantPanel({ screen, screenLabel }: { screen?: string; scree
       </p>
     </section>
   )
+  return dock ? createPortal(drawn, dock) : drawn
 }

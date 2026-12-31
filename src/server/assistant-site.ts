@@ -67,9 +67,9 @@ async function patchStorefrontLink(doctorId: string, slug: string, patch: Partia
   })
 }
 
-export async function persistSlug(doctorId: string, slug: string) {
+export async function persistSlug(doctorId: string, slug: string, patch: Partial<OwnerStorefrontLink> = {}) {
   try {
-    await patchStorefrontLink(doctorId, slug, {})
+    await patchStorefrontLink(doctorId, slug, patch)
     return true
   } catch {
     // Service role missing — the slug is still stable within this session because
@@ -177,6 +177,6 @@ export async function saveDraft(
 }
 
 export async function saveAssistantDraft(doctorId: string, slug: string, saved: SiteConfig, site: SiteConfig) {
-  await persistSlug(doctorId, slug)
+  await persistSlug(doctorId, slug, { draftSavedAt: new Date().toISOString() })
   return saveDraft(doctorId, slug, saved, site)
 }

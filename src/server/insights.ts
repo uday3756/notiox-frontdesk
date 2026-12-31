@@ -146,6 +146,8 @@ const chatInput = tokenInput.extend({
   timeZone: z.string().max(64).optional(),
   /** The screen the owner is looking at. */
   screen: z.string().max(40).optional(),
+  /** What they have open there, such as one section of the website. */
+  focus: z.string().max(240).optional(),
   site: z.unknown().optional(),
   /** Photos and videos sent in this chat most recently. */
   files: z.array(uploadedMedia).max(4).optional(),
@@ -276,7 +278,7 @@ async function* answerOwner(
     { role: 'system' as const, content: actionPrompt(today) },
     {
       role: 'system' as const,
-      content: `Business brief:\n${brief}${data.screen ? `\nThe owner is looking at the ${data.screen} screen.` : ''}`,
+      content: `Business brief:\n${brief}${data.screen ? `\nThe owner is looking at the ${data.screen} screen.` : ''}${data.focus ? ` Open there: ${data.focus}. Words like “this” and “here” mean that.` : ''}`,
     },
     { role: 'system' as const, content: `Practice data:\n${dataset}` },
     ...(canEditSite

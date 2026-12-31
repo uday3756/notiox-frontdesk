@@ -88,6 +88,8 @@ export interface ColumnBlock {
 
 interface SectionCommon {
   id: string
+  /** What the owner calls it in the builder. Never shown to visitors. */
+  label?: string
   hidden?: boolean
   media?: Media
   typography?: Typography
@@ -319,28 +321,31 @@ export const SECTION_TYPES: SectionType[] = [
 ]
 
 export const SECTION_LABELS: Record<SectionType, string> = {
-  hero: 'Hero banner',
+  hero: 'Top banner',
   offerings: 'Offerings',
-  category: 'Categories',
-  timeline: 'Timeline',
-  cta: 'CTA banner',
+  category: 'Offerings by group',
+  timeline: 'Steps or timeline',
+  cta: 'Call to action',
   columns: 'Columns',
-  imageText: 'Image + text',
-  imageCode: 'Image + code',
+  imageText: 'Picture and text',
+  imageCode: 'Picture and code',
   contact: 'Contact',
 }
 
 export const SECTION_HINTS: Record<SectionType, string> = {
-  hero: 'Full-width image or video with a headline and buttons.',
-  offerings: 'A grid of offering cards (every offering, or hand-picked). Each card opens its detail page.',
-  category: 'Group offerings by category.',
-  timeline: 'Numbered steps or a dated agenda.',
-  cta: 'A band or card with a headline and one or two buttons.',
-  columns: 'One to three columns, each with media, text and a button.',
-  imageText: 'An image or video beside a heading, body and signature.',
-  imageCode: 'An image with a code visitors can copy. The code is shown as text, not run.',
-  contact: 'Contact details plus an optional message form.',
+  hero: 'A big headline with buttons, over a picture or video.',
+  offerings: 'Cards for what you offer. Each card opens its own page.',
+  category: 'What you offer, sorted into groups.',
+  timeline: 'Numbered steps, or a plan with dates.',
+  cta: 'A band that asks people to do one thing.',
+  columns: 'One to three blocks side by side.',
+  imageText: 'A picture beside a few words. Good for “About me”.',
+  imageCode: 'A code people can copy, such as a discount code.',
+  contact: 'How to reach you, with a message form.',
 }
+
+/** What a section is called: the owner's own name for it, or what kind it is. */
+export const sectionName = (section: Section) => section.label?.trim() || SECTION_LABELS[section.type]
 
 export const SIZE_OPTIONS: Size[] = ['xs', 'sm', 'md', 'lg', 'xl', '2xl']
 
@@ -941,6 +946,7 @@ function commonOut(raw: Record<string, unknown>) {
   const sectionMedia = media(raw.media)
   const type = typography(raw.typography)
   return {
+    ...(text(raw.label) ? { label: text(raw.label).slice(0, 60) } : {}),
     ...(raw.hidden === true ? { hidden: true } : {}),
     ...(sectionMedia ? { media: sectionMedia } : {}),
     ...(type ? { typography: type } : {}),
@@ -1586,7 +1592,7 @@ export function sortedPages(site: SiteConfig): Page[] {
 }
 
 export function homePage(site: SiteConfig): Page {
-  return sortedPages(site)[0] ?? site.pages[0]!
+  return site.pages.find((p) => p.isHome) ?? sortedPages(site)[0]!
 }
 
 export function pagePath(page: Page): string {
@@ -1622,7 +1628,7 @@ function retargetPageLinks(site: SiteConfig): SiteConfig {
   const fixes = (target: LinkTarget | undefined): LinkTarget | undefined => {
     if (!target || target.kind !== 'page') return target
     if (target.pageSlug && slugs.has(target.pageSlug)) return target
-    return { ...target, pageSlug: site.pages[0]?.slug ?? 'home' }
+    return { ...target, pageSlug: homePage(site).slug }
   }
 
   const pages = site.pages.map((page) => ({

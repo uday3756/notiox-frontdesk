@@ -33,7 +33,7 @@ import { ideaDraftKey, loadOfferingDraft, saveOfferingDraft, type KeptIdea } fro
 import { fullIdea, ideaToSave } from '~/lib/offering-idea'
 import { getAccessToken } from '~/lib/session'
 import { siteFingerprint, type SiteConfig } from '~/lib/site-config'
-import { applyLiveSiteDraft, liveSiteDraft } from '~/lib/site-draft-bridge'
+import { applyLiveSiteDraft, liveSiteDraft, liveSiteFocus } from '~/lib/site-draft-bridge'
 import { runAssistantAction } from '~/server/assistant-actions'
 import { askAssistant } from '~/server/insights'
 import { discardMediaUpload } from '~/server/storefront-media'
@@ -86,6 +86,9 @@ type AssistantSessionValue = {
   attach: (files: Iterable<File>) => void
   detach: (id: string) => void
   setPanelOpen: (open: boolean) => void
+  /** A place on the page that holds the panel, instead of it floating over the page. */
+  dock: HTMLElement | null
+  setDock: (place: HTMLElement | null) => void
   setHistoryOpen: (open: boolean) => void
   ask: (text: string, screen?: string) => void
   retry: (screen?: string) => void
@@ -178,6 +181,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
   const [unread, setUnread] = useState(false)
   const [panelOpen, setPanelState] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [dock, setDock] = useState<HTMLElement | null>(null)
   const storeRef = useRef<Store>(EMPTY)
   const keyRef = useRef('')
   const panelRef = useRef(false)
@@ -253,6 +257,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       try {
         const accessToken = (await getAccessToken()) || undefined
         const live = liveSiteDraft()
+        const focus = liveSiteFocus()
         const sentFiles = [...history].reverse().find((t) => t.files?.length)?.files
         const packed = packChatForTransport(history.map((t) => ({ role: t.role, content: turnForModel(t) })))
         const events = await askAssistant({
@@ -261,6 +266,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
             timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             ...(screen ? { screen } : {}),
             ...(live ? { site: live } : {}),
+            ...(focus ? { focus } : {}),
             ...(sentFiles ? { files: sentFiles, filesAreNew: Boolean(history.at(-1)?.files) } : {}),
             messages: packed.messages,
             ...(packed.priorContext ? { priorContext: packed.priorContext } : {}),
@@ -602,6 +608,8 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       chats: store.chats,
       setDraft,
       setPanelOpen,
+      dock,
+      setDock,
       setHistoryOpen,
       ask,
       retry,
@@ -612,7 +620,7 @@ export function AssistantSessionProvider({ children }: { children: ReactNode }) 
       decline,
       editFirst,
     }),
-    [turns, draft, files, attach, detach, adjust, undo, moveIt, busy, steps, stopped, error, unread, panelOpen, historyOpen, store.chats, setPanelOpen, ask, retry, stop, startNewChat, switchTo, approve, decline, editFirst],
+    [turns, draft, files, attach, detach, adjust, undo, moveIt, busy, steps, stopped, error, unread, panelOpen, dock, historyOpen, store.chats, setPanelOpen, ask, retry, stop, startNewChat, switchTo, approve, decline, editFirst],
   )
 
   return <AssistantSessionContext.Provider value={value}>{children}</AssistantSessionContext.Provider>

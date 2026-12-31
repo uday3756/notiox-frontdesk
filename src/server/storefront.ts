@@ -153,9 +153,14 @@ export const getStorefront = createServerFn({ method: 'POST' })
         ? {
             publishedAt: remotePublished.publishedAt,
             publishedBy: remotePublished.publishedBy || null,
+            /** What visitors see today, to tell what a publish would change. */
+            site: remotePublished.config
+              ? withStoredAnalytics(sanitizeSiteConfig(remotePublished.config, siteOptions), blob.storefront?.publishedGaMeasurementId)
+              : null,
           }
         : null,
       lastPublishedByDesk: blob.storefront?.lastPublishedAt || null,
+      draftSavedAt: blob.storefront?.draftSavedAt || '',
       domains: {
         providerHost: notioTeamsBaseUrl().replace(/^https?:\/\//, ''),
         virtualDomain: DEFAULT_VIRTUAL_DOMAIN,
@@ -206,12 +211,13 @@ export const saveStorefrontDraft = createServerFn({ method: 'POST' })
 
     const written = await saveDraft(ctx.doctor.id, slug, savedSite(data.was, siteOpts) ?? clean, site)
     if (!written.ok) throw new Error(written.error)
-    await patchStorefrontLink(ctx.doctor.id, slug, { gaMeasurementId })
+    const savedAt = new Date().toISOString()
+    await patchStorefrontLink(ctx.doctor.id, slug, { gaMeasurementId, draftSavedAt: savedAt })
 
     return {
       site,
       ownerSlug: slug,
-      savedAt: new Date().toISOString(),
+      savedAt,
       sandboxUrl: sandboxUrl(slug),
       publicUrl: publicUrl(slug),
     }
@@ -250,6 +256,7 @@ export const publishStorefront = createServerFn({ method: 'POST' })
       throw new Error(`Draft save failed: ${written.error}`)
     }
 
+    const savedAt = new Date().toISOString()
     const published = await publishRemoteDraft(slug, `front-desk:${ctx.doctor.email || ctx.doctor.id}`)
     if (!published.ok) {
       throw new Error(`Publish failed: ${describeFailure(published)}`)
@@ -258,6 +265,7 @@ export const publishStorefront = createServerFn({ method: 'POST' })
     try {
       await patchStorefrontLink(ctx.doctor.id, slug, {
         lastPublishedAt: published.data.publishedAt,
+        draftSavedAt: savedAt,
         gaMeasurementId,
         publishedGaMeasurementId: gaMeasurementId,
       })
@@ -268,6 +276,7 @@ export const publishStorefront = createServerFn({ method: 'POST' })
     return {
       ok: true as const,
       ownerSlug: slug,
+      savedAt,
       publishedAt: published.data.publishedAt,
       publicPath: published.data.publicPath,
       publicUrl: publicUrl(slug),
