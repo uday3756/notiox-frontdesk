@@ -1,3 +1,5 @@
+import type { OwnerOffering, OwnerOfferingSession } from '~/lib/types'
+
 /** Practice records stored on the owner workspace: notes, intake, and client home links. */
 
 export interface SessionNote {
@@ -47,4 +49,41 @@ export function intakeQuestions(settings?: PracticeSettings | null): IntakeQuest
 
 export function remindersOn(settings?: PracticeSettings | null) {
   return settings?.remindersEnabled !== false
+}
+
+/** Where a visit is, for the person who booked it. */
+export function visitPlace(offering: OwnerOffering | undefined, session: OwnerOfferingSession | undefined) {
+  if (session?.meeting_url) return session.meeting_url
+  if (offering?.mode === 'online') return offering.online_url || 'Online'
+  return session?.location || offering?.place || 'The practice will confirm the place.'
+}
+
+export type VisitMail = 'reminder' | 'confirmed' | 'declined'
+
+/** The email about one visit. Times are in the owner's time zone, never the server's. */
+export function visitMail(
+  about: VisitMail,
+  visit: { brand: string; offering: string; startsAt: string | null; place: string; timeZone?: string },
+) {
+  let when = 'Time to be confirmed'
+  if (visit.startsAt) {
+    const at = new Date(visit.startsAt)
+    const show = (timeZone?: string) => at.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone })
+    try {
+      when = show(visit.timeZone)
+    } catch {
+      when = show()
+    }
+  }
+  const what = [`Session: ${visit.offering}`, `When: ${when}`]
+  if (about === 'declined') {
+    return {
+      subject: `Your request to ${visit.brand}`,
+      lines: [`${visit.brand} cannot offer you this place`, ...what, 'Reply to this email if you would like to find another time.'],
+    }
+  }
+  return {
+    subject: about === 'confirmed' ? `Confirmed by ${visit.brand}` : `Reminder from ${visit.brand}`,
+    lines: [about === 'confirmed' ? `${visit.brand} has confirmed your place` : `${visit.brand} reminder`, ...what, `Where: ${visit.place}`],
+  }
 }

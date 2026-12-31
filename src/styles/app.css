@@ -3561,6 +3561,473 @@ code {
   min-width: 160px;
 }
 
+/* ---- Today: jobs that are ready, four numbers, one chart ---- */
+
+.nx-today-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.nx-today-top h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 1.1rem + 2vw, 2.1rem);
+  line-height: 1.2;
+}
+
+.nx-today-top p {
+  margin: 0.35rem 0 0;
+  color: var(--nx-muted);
+  font-size: 1.05rem;
+}
+
+.nx-today-top img {
+  width: 5.5rem;
+  height: auto;
+}
+
+.nx-today-start {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+.nx-today-jobs {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1.75rem;
+}
+
+.nx-today-jobs:empty {
+  display: none;
+}
+
+.nx-today-job {
+  container-type: inline-size;
+  scroll-margin: 5rem 0 6rem;
+}
+
+.nx-today-job p,
+.nx-today-job h2 {
+  margin: 0;
+}
+
+.nx-today-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+}
+
+.nx-today-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.12rem;
+  line-height: 1.35;
+}
+
+.nx-today-head p,
+.nx-today-row p {
+  color: var(--nx-muted);
+}
+
+.nx-today-head > div {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.nx-today-job .nx-btn,
+.nx-today-job .nx-input,
+.nx-today-job .nx-select,
+.nx-today-start .nx-btn {
+  min-height: 2.75rem;
+}
+
+.nx-today-send {
+  flex: none;
+  min-width: 8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.nx-today-job .nx-btn[aria-disabled] {
+  opacity: 0.7;
+  cursor: default;
+}
+
+.nx-today-tools:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.25rem;
+}
+
+.nx-today-job .nx-today-tools:last-of-type {
+  margin-bottom: -0.55rem;
+}
+
+.nx-today-link {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nx-accent-deep);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.nx-today-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.nx-today-open::before {
+  content: '';
+  display: inline-block;
+  margin-right: 0.5rem;
+  border: 0.3rem solid transparent;
+  border-left: 0.5rem solid;
+  border-right: 0;
+}
+
+.nx-today-open[aria-expanded='true']::before {
+  transform: rotate(90deg);
+}
+
+.nx-today-bad:empty {
+  display: none;
+}
+
+.nx-today-job .nx-today-say {
+  margin-top: 0.35rem;
+  color: var(--nx-muted);
+}
+
+.nx-today-job .nx-today-say[data-bad],
+.nx-today-job .nx-today-bad {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.75rem;
+  background: var(--t-rose);
+  color: var(--t-rose-ink);
+  font-weight: 600;
+}
+
+.nx-today-over {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--nx-ink);
+  font-weight: 600;
+}
+
+.nx-today-over > p {
+  flex: 1;
+  min-width: 0;
+}
+
+.nx-today-over > .nx-today-link {
+  margin: -0.6rem 0;
+}
+
+.nx-today-mark {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0.25rem;
+  border-radius: 50%;
+  background: var(--t-teal);
+  color: var(--t-teal-ink);
+}
+
+.nx-today-rows {
+  display: grid;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-today-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  padding: 0.65rem 0;
+  border-top: 1px solid var(--nx-line);
+}
+
+.nx-today-row:last-child {
+  padding-bottom: 0;
+}
+
+.nx-today-row > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nx-today-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.9rem;
+}
+
+.nx-today-row > .nx-today-letter,
+.nx-today-price {
+  flex: 1 1 100%;
+}
+
+.nx-today-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+}
+
+.nx-today-price > div {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+
+.nx-today-note {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.25rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--nx-line);
+}
+
+.nx-today-note > * + .nx-label,
+.nx-today-note > [role='group'] {
+  margin-top: 0.4rem;
+}
+
+.nx-today-letter {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--nx-line);
+  border-radius: 0.9rem;
+  background: var(--nx-field);
+  color: var(--nx-ink);
+}
+
+.nx-today-letter p > span {
+  display: block;
+}
+
+.nx-shell .nx-today-letter textarea {
+  width: calc(100% + 1rem);
+  margin: 0 -0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px dashed var(--nx-line-strong);
+  border-radius: 0.6rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.nx-today-letter ul {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0.6rem 0.8rem;
+  border-radius: 0.6rem;
+  background: var(--nx-sunk);
+  list-style: none;
+}
+
+.nx-today-job .nx-today-small {
+  color: var(--nx-muted);
+  font-size: 0.9rem;
+}
+
+.nx-today-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.5rem;
+  margin: 0 0 1.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.nx-today-numbers a {
+  display: grid;
+  height: 100%;
+  align-content: start;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.8rem;
+  color: var(--nx-ink);
+  text-decoration: none;
+}
+
+.nx-today-numbers a:hover {
+  background: var(--hover);
+}
+
+.nx-today-numbers strong {
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  line-height: 1.15;
+}
+
+.nx-today-numbers span {
+  color: var(--nx-muted);
+}
+
+.nx-today-weeks h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.12rem;
+}
+
+.nx-today-bars {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: clamp(0.25rem, 1.2vw, 0.9rem);
+}
+
+.nx-today-bars button {
+  display: grid;
+  justify-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.25rem 0;
+  border: 0;
+  border-radius: 0.8rem;
+  background: none;
+  color: var(--nx-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nx-today-bars button > span:last-child {
+  color: var(--nx-muted);
+  font-size: 0.85rem;
+  line-height: 1.2;
+}
+
+.nx-today-bars button[aria-pressed='true'] > span:last-child {
+  color: var(--nx-ink);
+  font-weight: 700;
+}
+
+.nx-today-glass {
+  position: relative;
+  width: 100%;
+  height: 7.5rem;
+  overflow: hidden;
+  border: 1px solid var(--nx-line-strong);
+  border-radius: 0.5rem 0.5rem 1rem 1rem;
+  background: var(--nx-soft);
+}
+
+.nx-today-glass i {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-top: 3px solid var(--week-line);
+  background: var(--week);
+  box-sizing: border-box;
+}
+
+.nx-today-glass i[style*='height: 0%'] {
+  display: none;
+}
+
+.nx-today-weeks {
+  --week: linear-gradient(180deg, #14a094, #0a7e74);
+  --week-line: #0a5f58;
+  --week-quiet: linear-gradient(180deg, #e6803f, #d8632b);
+  --week-quiet-line: #a8481a;
+}
+
+[data-look='night'] .nx-today-weeks {
+  --week: linear-gradient(180deg, #34b8ab, #189085);
+  --week-line: #b8fff3;
+  --week-quiet: linear-gradient(180deg, #e39062, #cf7040);
+  --week-quiet-line: #ffe0cf;
+}
+
+.nx-today-bars button[data-quiet],
+.nx-today-key {
+  --week: var(--week-quiet);
+  --week-line: var(--week-quiet-line);
+}
+
+.nx-today-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.25rem;
+  color: var(--nx-muted);
+}
+
+.nx-today-under p {
+  flex: 1 1 16rem;
+  margin: 0;
+  padding: 0.6rem 0;
+}
+
+.nx-today-under a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--nx-accent-deep);
+  font-weight: 650;
+}
+
+.nx-today-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.nx-today-key i {
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 0.25rem;
+  background: var(--week);
+}
+
+@container (max-width: 520px) {
+  .nx-today-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .nx-today-head .nx-btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .nx-today-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .nx-today-bars button > span:last-child {
+    font-size: 0.74rem;
+  }
+
+  .nx-today-glass {
+    height: 6rem;
+  }
+
+  .nx-today-top img {
+    width: 4rem;
+  }
+}
+
 .nx-page-header {
   display: flex;
   flex-wrap: wrap;

@@ -254,7 +254,13 @@ body:has(.nx-shell) {
 .nx-scene-sea {
   position: absolute;
   inset: 0;
-  transform: translateY(86%);
+  transform: translateY(calc(86% - var(--sea-up, 0) * 2%));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nx-scene-sea {
+    transition: transform 1.4s ease-out;
+  }
 }
 
 .nx-scene-sea svg {

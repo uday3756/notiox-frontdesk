@@ -51,13 +51,17 @@ export function statusGroup(s: ClientStatus): StatusGroup {
   return 'inactive'
 }
 
+export const donePercent = (done: number, total: number) => `${total ? Math.round((done / total) * 100) : 0}%`
+
 export const STATUS_META: Record<StatusGroup, { label: string; color: string }> = {
   active: { label: 'Active', color: '#10b981' },
   invited: { label: 'Invited / pending', color: '#f59e0b' },
   inactive: { label: 'Inactive', color: '#f43f5e' },
 }
 
-function rangeStart(range: InsightsRange, now: Date, clients: InsightsClient[]) {
+type Joined = Pick<InsightsClient, 'status' | 'createdAt'>
+
+function rangeStart(range: InsightsRange, now: Date, clients: Joined[]) {
   if (range === '30d') return addDays(startOfDay(now), -29)
   if (range === '90d') return addDays(startOfDay(now), -89)
   if (range === '12m') return new Date(now.getFullYear(), now.getMonth() - 11, 1)
@@ -79,7 +83,7 @@ export interface JoinBucket {
   total: number
 }
 
-export function joinSeries(clients: InsightsClient[], range: InsightsRange, now = new Date()) {
+export function joinSeries(clients: Joined[], range: InsightsRange, now = new Date()) {
   const from = rangeStart(range, now, clients)
   const spanDays = Math.max(1, Math.round((now.getTime() - from.getTime()) / 86400000))
   const unit: 'day' | 'week' | 'month' = spanDays <= 31 ? 'day' : spanDays <= 120 ? 'week' : 'month'

@@ -46,7 +46,7 @@ export type CampaignSummary = {
 }
 
 /** An owner whose Email feature is on, and the server's own database access. */
-async function emailOwner(accessToken: string): Promise<{ ctx: OwnerContext; db: SupabaseClient }> {
+export async function emailOwner(accessToken: string): Promise<{ ctx: OwnerContext; db: SupabaseClient }> {
   const ctx = await resolveOwnerFromToken(accessToken)
   if (!normalizeFrontdeskFeatures(ctx.doctor.frontdesk_features).email) {
     throw new Error('This feature is turned off for this Front Desk.')
@@ -56,7 +56,7 @@ async function emailOwner(accessToken: string): Promise<{ ctx: OwnerContext; db:
   return { ctx, db }
 }
 
-const listOf = (ctx: OwnerContext) => `desk:${ctx.doctor.id}`
+export const listOf = (ctx: OwnerContext) => `desk:${ctx.doctor.id}`
 const stopUrlFor = (person: CampaignPerson) => `${env.appUrl()}/unsubscribe?t=${person.id}`
 
 const mailboxOf = (ctx: OwnerContext) =>
@@ -68,10 +68,11 @@ function composer(ctx: OwnerContext, row: CampaignRow) {
     const stopUrl = stopUrlFor(person)
     return {
       stopUrl,
+      replyTo: person.fields.replyTo,
       subject: fillName(row.subject, person.name),
       html: wrapCampaignHtml({
         brand,
-        bodyHtml: fillName(row.body_html, person.name, 'html'),
+        bodyHtml: fillName(row.body_html, person.name, 'html', person.fields),
         extraContent: fillName(row.extra_content, person.name, 'html'),
         media: row.media,
         stopUrl,
@@ -145,6 +146,74 @@ export async function testCampaign(
   return { ok: true as const, campaignId: id, testedTo: to }
 }
 
+function needPublicAddress() {
+  if (!env.appUrl().startsWith('https://')) {
+    throw new Error('Set APP_URL to the public https address first, or the opt-out links would not work.')
+  }
+}
+
+/** The client list only knows the first emails, so look up everybody who is wanted. */
+export async function loginEmails(db: SupabaseClient, ids: string[]) {
+  const emails = new Map<string, string>()
+  if (!ids.length) return emails
+  const { data, error } = await db.rpc('mail_login_emails', { p_users: ids })
+  if (error) throw new Error(error.message)
+  for (const found of data as { user_id: string; email: string }[]) emails.set(found.user_id, found.email)
+  return emails
+}
+
+/** People who stopped emails from this Front Desk, or from everybody here. */
+export async function optedOut(db: SupabaseClient, ctx: OwnerContext, emails: string[]) {
+  if (!emails.length) return new Set<string>()
+  const { data, error } = await db
+    .from('mail_opt_outs')
+    .select('email')
+    .in('list', [listOf(ctx), '*'])
+    .in('email', emails.map((email) => email.trim().toLowerCase()))
+  if (error) throw new Error(error.message)
+  return new Set((data as { email: string }[]).map((row) => row.email))
+}
+
+export type NoteToSend = { id: string; subject: string; bodyHtml: string }
+type NoteReader = { email: string; name: string | null; fields: Record<string, string> }
+
+/** Has this very note been started already? Then pressing again only carries it on. */
+export async function noteStarted(db: SupabaseClient, ctx: OwnerContext, id: string) {
+  const { data, error } = await db
+    .from('fd_email_campaigns')
+    .select('started_at')
+    .eq('id', id)
+    .eq('doctor_id', ctx.doctor.id)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return Boolean(data?.started_at)
+}
+
+/**
+ * A short note from the Today board. It goes out the way campaigns do, so opt-outs, the daily limit
+ * and "nobody gets it twice" hold here too. The words are ready-made, so it needs no test email.
+ */
+export async function startNote(db: SupabaseClient, ctx: OwnerContext, note: NoteToSend, people: NoteReader[]) {
+  needPublicAddress()
+  const { error } = await db
+    .from('fd_email_campaigns')
+    .insert({ id: note.id, doctor_id: ctx.doctor.id, subject: note.subject, body_html: note.bodyHtml })
+  if (error) throw new Error(error.message)
+  try {
+    await queuePeople(
+      db,
+      note.id,
+      listOf(ctx),
+      people.map((person) => ({ ...person, fields: { ...person.fields, replyTo: ctx.doctor.email } })),
+    )
+    await changeCampaign(db, ctx, note.id, { started_at: new Date().toISOString() })
+  } catch (e) {
+    // Nothing went out, so the same note can be tried again.
+    await db.from('fd_email_campaigns').delete().eq('id', note.id).eq('doctor_id', ctx.doctor.id).is('started_at', null)
+    throw e
+  }
+}
+
 export async function startCampaignFor(
   accessToken: string,
   input: { campaignId: string; everyone: boolean; clientIds: string[]; extraEmails: string[] },
@@ -153,19 +222,11 @@ export async function startCampaignFor(
   const row = await readCampaign(db, ctx, input.campaignId)
   if (!row.tested_at) throw new Error('Send a test first, then send it to clients.')
   if (row.started_at) throw new Error('This campaign has already started. Use Carry on.')
-  if (!env.appUrl().startsWith('https://')) {
-    throw new Error('Set APP_URL to the public https address first, or the opt-out links would not work.')
-  }
+  needPublicAddress()
 
   const clients = await loadOwnerClients(ctx.doctor.id, accessToken)
   const chosen = clients.filter((c) => (input.everyone ? c.status === 'active' : input.clientIds.includes(c.id)))
-  // The client list only knows the first emails, so look up everybody who was chosen.
-  const emails = new Map<string, string>()
-  if (chosen.length) {
-    const { data, error } = await db.rpc('mail_login_emails', { p_users: chosen.map((c) => c.id) })
-    if (error) throw new Error(error.message)
-    for (const found of data as { user_id: string; email: string }[]) emails.set(found.user_id, found.email)
-  }
+  const emails = await loginEmails(db, chosen.map((c) => c.id))
   const people = [
     ...chosen.flatMap((c) => (emails.has(c.id) ? [{ email: emails.get(c.id)!, name: c.full_name }] : [])),
     ...input.extraEmails.map((email) => ({ email, name: null })),
@@ -202,6 +263,10 @@ export async function sendCampaignPart(
 /** The latest campaigns that were started, newest first. */
 export async function listCampaignsFor(accessToken: string): Promise<CampaignSummary[]> {
   const { ctx, db } = await emailOwner(accessToken)
+  return latestCampaigns(db, ctx)
+}
+
+export async function latestCampaigns(db: SupabaseClient, ctx: OwnerContext): Promise<CampaignSummary[]> {
   const { data, error } = await db
     .from('fd_email_campaigns')
     .select('*')

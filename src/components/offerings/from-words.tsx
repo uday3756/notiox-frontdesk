@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { CopyLink } from '~/components/CopyLink'
 import { KIND_LABELS } from '~/components/offerings/create-panel'
+import { PriceFields } from '~/components/offerings/price-fields'
 import { WhenFields } from '~/components/offerings/when-fields'
 import { useVoice } from '~/components/useVoice'
 import { SpeakButton, VoiceBar } from '~/components/VoiceControls'
 import { IMAGE_PICK } from '~/lib/media-files'
 import { uploadMedia } from '~/lib/media-upload'
 import { clearOfferingDraft, loadOfferingDraft, saveOfferingDraft, type KeptIdea } from '~/lib/offering-draft'
-import { formatPlanPrice, visibilityNote } from '~/lib/offering-format'
-import { ideaProblem, ideaToSave, listWords, stillToAdd, usualCurrency, type IdeaPart, type OfferingIdea, type PriceFor } from '~/lib/offering-idea'
+import { visibilityNote } from '~/lib/offering-format'
+import { ideaProblem, ideaToSave, listWords, stillToAdd, type IdeaPart, type OfferingIdea } from '~/lib/offering-idea'
 import { getAccessToken } from '~/lib/session'
 import type { OfferingKind, OwnerOffering, OwnerPlan } from '~/lib/types'
 import { setOfferingVisibility, upsertOffering } from '~/server/catalog'
 import { draftOffering } from '~/server/offering-ideas'
 
 const EXAMPLE = 'Sleep reset, 4 weeks, online, Tuesdays 7pm, ₹3,000'
-const CURRENCIES = ['INR', 'USD', 'EUR', 'GBP', 'AED', 'AUD', 'CAD', 'SGD']
-const PRICE_FOR: Record<PriceFor, string> = { whole: 'for all of it', session: 'per session', month: 'per month' }
 
 const WHEN_PARTS = [
   ['startsOn', 'start'],
@@ -312,7 +311,7 @@ export function OfferingFromWords(props: {
                 </select>
               </div>
 
-              <PriceFields key={kept.id} idea={idea} plans={plans} mark={isGuess('price') || (!idea.price && !idea.planId && 'add')} onChange={(change) => set(change, 'price')} />
+              <PriceFields key={kept.id} idea={idea} plans={plans} mark={<Mark is={isGuess('price') || (!idea.price && !idea.planId && 'add')} />} onChange={(change) => set(change, 'price')} />
 
               <Choice
                 id="ideaWho"
@@ -485,71 +484,5 @@ export function OfferingFromWords(props: {
         </section>
       ) : null}
     </section>
-  )
-}
-
-function PriceFields(props: { idea: OfferingIdea; plans: OwnerPlan[]; mark: 'guess' | 'add' | false; onChange: (change: Partial<OfferingIdea>) => void }) {
-  const { idea, plans } = props
-  const [amount, setAmount] = useState(idea.price ? String(idea.price.amount) : '')
-  const [currency, setCurrency] = useState(idea.price?.currency ?? usualCurrency(plans))
-  const put = (typed: string, code: string) => {
-    setAmount(typed)
-    setCurrency(code)
-    const value = typed.trim() ? Number(typed) : NaN
-    props.onChange({ price: value >= 0 ? { amount: value, currency: code } : null, planId: '' })
-  }
-  const codes = [...new Set([...CURRENCIES, ...plans.map((p) => p.price.currency), currency])]
-  return (
-    <div className="nx-idea-wide">
-      <div className="nx-idea-price">
-        <div>
-          <label className="nx-label" htmlFor="ideaPrice">
-            Price <Mark is={props.mark} />
-          </label>
-          <input
-            id="ideaPrice"
-            className="nx-input"
-            type="number"
-            min="0"
-            step="any"
-            inputMode="decimal"
-            placeholder="0 for free"
-            value={amount}
-            onChange={(e) => put(e.target.value, currency)}
-          />
-        </div>
-        <select className="nx-select" aria-label="Currency" value={currency} onChange={(e) => put(amount, e.target.value)}>
-          {codes.map((code) => (
-            <option key={code}>{code}</option>
-          ))}
-        </select>
-        <select className="nx-select" aria-label="What the price is for" value={idea.priceFor} onChange={(e) => props.onChange({ priceFor: e.target.value as PriceFor })}>
-          {(Object.keys(PRICE_FOR) as PriceFor[]).map((key) => (
-            <option key={key} value={key}>
-              {PRICE_FOR[key]}
-            </option>
-          ))}
-        </select>
-      </div>
-      {plans.length && !idea.price ? (
-        <div className="nx-idea-pick" role="group" aria-label="Or use a price you have">
-          <span className="nx-panel-muted">Or use one you have:</span>
-          {plans.slice(0, 5).map((plan) => (
-            <button
-              key={plan.id}
-              type="button"
-              aria-pressed={idea.planId === plan.id}
-              className={`nx-chip${idea.planId === plan.id ? ' nx-chip-active' : ''}`}
-              onClick={() => {
-                setAmount('')
-                props.onChange({ price: null, planId: idea.planId === plan.id ? '' : plan.id })
-              }}
-            >
-              {plan.name} · {formatPlanPrice(plan.price)}
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
   )
 }
