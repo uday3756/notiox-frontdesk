@@ -48,6 +48,16 @@ export function matchSections(query: string): SectionType[] {
     .map((r) => r.type)
 }
 
+/** For a whole sentence: the ready-made kinds that share a telling word with it, nearest first. */
+export function nearSections(query: string): SectionType[] {
+  const said = new Set(words(query).filter((w) => w.length > 3))
+  return SECTION_TYPES.map((type) => ({ type, n: new Set(words(`${SECTION_LABELS[type]} ${ALSO[type]}`).filter((w) => said.has(w))).size }))
+    .filter((r) => r.n)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 3)
+    .map((r) => r.type)
+}
+
 /* ---------------- a section from a sentence ---------------- */
 
 const LINK = '{"label":"","kind":"contact|offering|page","offeringId":"","pageSlug":""}'

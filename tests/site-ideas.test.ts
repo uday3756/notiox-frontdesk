@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultSiteConfig, SECTION_TYPES, type SiteConfig } from '../src/lib/site-config'
-import { matchSections, readChoices, readSection, rewritePrompt, sectionPrompt } from '../src/lib/site-ideas'
+import { matchSections, nearSections, readChoices, readSection, rewritePrompt, sectionPrompt } from '../src/lib/site-ideas'
 
 const site = {
   ...defaultSiteConfig({ ownerSlug: 'a', businessName: 'Bright Path', contactEmail: 'a@b.test' }),
@@ -17,6 +17,12 @@ describe('finding a section', () => {
     ['phone', 'contact'],
     ['pictu', 'imageText'],
   ])('%s', (typed, type) => expect(matchSections(typed)[0]).toBe(type))
+  it.each([
+    ['How the first visit works, in 4 steps', 'timeline'],
+    ['Three reasons parents choose us', 'columns'],
+    ['A short “About me” with space for my photo', 'imageText'],
+  ])('knows what is near “%s”', (typed, type) => expect(nearSections(typed)[0]).toBe(type))
+  it('says so when nothing is near', () => expect(nearSections('zzz qqq in it')).toEqual([]))
   it('leaves a sentence to the AI', () => expect(matchSections('three reasons parents pick us in winter')).toEqual([]))
 })
 

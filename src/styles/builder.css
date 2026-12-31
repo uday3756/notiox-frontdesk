@@ -1400,8 +1400,14 @@ body:has(.nx-sb-made) .nx-undo-wrap {
   background: var(--nx-field);
 }
 
-.nx-sb-say:focus-within {
+.nx-sb-say:has(textarea:focus-visible) {
   border-color: var(--nx-accent);
+  box-shadow: 0 0 0 2px var(--nx-accent);
+}
+
+/* The whole box shows it. */
+.nx-shell .nx-sb-say textarea:focus-visible {
+  outline: none;
 }
 
 .nx-sb-say label {
@@ -1513,6 +1519,33 @@ body:has(.nx-sb-made) .nx-undo-wrap {
 .nx-sb-picture .nx-sb-frame {
   flex: 1;
   height: auto;
+}
+
+.nx-sb-picture:has(.nx-sb-unseen) .nx-sb-frame {
+  display: none;
+}
+
+.nx-sb-unseen {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  justify-items: center;
+  gap: 0.8rem;
+  padding: 1.5rem;
+  border: 1px dashed var(--nx-line-strong);
+  border-radius: 1rem;
+  color: var(--nx-muted);
+  text-align: center;
+}
+
+.nx-sb-unseen img {
+  width: 7.5rem;
+  height: auto;
+}
+
+.nx-sb-unseen p {
+  max-width: 22rem;
+  margin: 0;
 }
 
 .nx-sb-making {

@@ -5,7 +5,7 @@ import { useVoice } from '~/components/useVoice'
 import { SpeakButton, VoiceBar } from '~/components/VoiceControls'
 import { getAccessToken } from '~/lib/session'
 import { SECTION_HINTS, SECTION_LABELS, defaultSection, type Section, type SectionType, type SiteConfig } from '~/lib/site-config'
-import { matchSections } from '~/lib/site-ideas'
+import { matchSections, nearSections } from '~/lib/site-ideas'
 import { makeSiteSection } from '~/server/site-ideas'
 
 const EXAMPLES = ['Three reasons parents choose us', 'How the first visit works, in 4 steps', 'A short “About me” with space for my photo']
@@ -69,7 +69,9 @@ export function AddSection({
 
   const found = matchSections(words)
   const say = words.trim()
-  const best = say ? found[0] : undefined
+  // A sentence is for the AI. What comes close is still there to start from.
+  const near = found.length ? found : nearSections(words)
+  const best = say ? near[0] : undefined
   useEffect(() => {
     if (best) setShown(best)
   }, [best])
@@ -194,9 +196,15 @@ export function AddSection({
                     ))}
                   </div>
                 ) : null}
-                {found.length ? (
+                {found.length ? null : (
+                  <p className="nx-sb-hint">
+                    {canAsk ? 'Press “Make it for me” and I will write it.' : 'No section by that name.'}
+                    {near.length ? ' Or start from a ready-made one:' : ''}
+                  </p>
+                )}
+                {near.length ? (
                   <ul className="nx-sb-kinds" aria-label="Kinds of section">
-                    {found.map((kind) => (
+                    {near.map((kind) => (
                       <li key={kind}>
                         <button type="button" data-shown={shown === kind || undefined} onPointerEnter={() => setShown(kind)} onFocus={() => setShown(kind)} onClick={() => onAdd(kind)}>
                           <strong>{SECTION_LABELS[kind]}</strong>
@@ -206,15 +214,19 @@ export function AddSection({
                       </li>
                     ))}
                   </ul>
-                ) : (
-                  <p className="nx-sb-hint">{canAsk ? 'No ready-made section by that name. Press “Make it for me” and I will write one.' : 'No section by that name.'}</p>
-                )}
+                ) : null}
               </>
             )}
           </div>
 
           <div className="nx-sb-picture" aria-hidden>
-            <strong>{SECTION_LABELS[shown]}</strong>
+            <strong>{near.length ? SECTION_LABELS[shown] : 'Something new'}</strong>
+            {near.length ? null : (
+              <div className="nx-sb-unseen">
+                <img src="/dolphin/calm.png" alt="" width={120} height={120} />
+                <p>{canAsk ? 'I write it from your words and put it on your page. Then you choose to keep it, or not.' : 'Try another word.'}</p>
+              </div>
+            )}
             <PreviewFrame
               url={url}
               savedKey={0}
