@@ -10,6 +10,11 @@ export async function startPretendServices() {
     drafts: {} as Record<string, any>,
     draftWrites: 0,
     websiteDown: false,
+    /** The key the website host asks for before it saves or publishes. Null: it asks for none. */
+    websiteKey: null as string | null,
+    /** What was sent with each call to the website host. */
+    websiteCalls: [] as { method: string; path: string; authorization?: string }[],
+    published: {} as Record<string, any>,
     /** What voice hears, or an HTTP status when it fails. */
     heard: { text: '' } as unknown,
   }
@@ -31,6 +36,17 @@ export async function startPretendServices() {
       }
       const slug = req.url?.match(/^\/api\/sites\/([^/]+)\/draft$/)?.[1]
       if (state.websiteDown) return send(500, { error: 'down' })
+      state.websiteCalls.push({ method: req.method!, path: req.url!, authorization: req.headers.authorization })
+      if (state.websiteKey !== null && req.method !== 'GET') {
+        const sent = req.headers.authorization
+        if (sent !== `Bearer ${state.websiteKey}`) return send(401, { error: 'no', code: 'locked', reason: sent ? 'wrong' : 'none' })
+      }
+      const publishing = req.method === 'POST' && req.url?.match(/^\/api\/sites\/([^/]+)\/publish$/)?.[1]
+      if (publishing && state.drafts[publishing]) {
+        const publishedAt = new Date().toISOString()
+        state.published[publishing] = { publishedAt, config: state.drafts[publishing] }
+        return send(200, { ok: true, ownerSlug: publishing, publishedAt, publicPath: `/s/${publishing}` })
+      }
       if (slug && req.method === 'PUT') {
         state.draftWrites += 1
         state.drafts[slug] = JSON.parse(body)
